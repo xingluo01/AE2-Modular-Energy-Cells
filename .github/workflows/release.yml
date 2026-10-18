@@ -125,8 +125,8 @@ jobs:
           # 产物名来自 build.gradle 的 base.archivesName = mod_id（= ae2modularcells）。
           file_path: build/libs/ae2modularcells-${{ steps.ver.outputs.version }}.jar
           display_name: AE2 Modular Energy Units ${{ steps.ver.outputs.version }} [NeoForge 1.21.1]
-          # 默认 alpha：美术与平衡还在改。发正式版时把仓库变量 CURSEFORGE_RELEASE_TYPE 设成 release，
-          # 不必改这个文件。
+          # 未设变量时回退 alpha（美术与平衡还在改）；本仓已用仓库变量 CURSEFORGE_RELEASE_TYPE 设为 release，
+          # 一般不必改这个文件。
           release_type: ${{ vars.CURSEFORGE_RELEASE_TYPE || 'alpha' }}
           changelog: ${{ steps.changelog.outputs.body }}
           changelog_type: markdown

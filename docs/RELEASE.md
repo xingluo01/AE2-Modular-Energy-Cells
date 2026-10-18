@@ -43,7 +43,7 @@
 | `file_path` | `build/libs/ae2modularcells-<version>.jar` | `build.gradle` 里 `base.archivesName = mod_id` |
 | `game_endpoint` | `minecraft` | action 的固定值：决定往 curseforge.com 的哪个游戏子域上传 |
 | `display_name` | `AE2 Modular Energy Units <version> [NeoForge 1.21.1]` | 与 `mod_name` 一致，便于站点上按文件名筛选 |
-| `release_type` | 默认 `alpha`；仓库变量 `CURSEFORGE_RELEASE_TYPE` 可覆盖为 `beta` / `release` | 开发中构建按 `alpha` 发，玩家会看到「Alpha」标记；调平衡后改发 `release` 只需改变量 |
+| `release_type` | 仓库变量 `CURSEFORGE_RELEASE_TYPE`（**本仓当前设为 `release`**）；未设时默认 `alpha` | 后续 tag 按正式版上传；要临时降级成 `alpha` / `beta` 只需改变量 |
 | `game_versions` | `11779,10150,9638,9639` | 见下方拆解 |
 | `changelog` | `CHANGELOG.md` 里当前 tag 那一版段落 | 取法见 `docs/CHANGELOG_STYLE.md`；取不到时 CI 退回按提交主题拼接 |
 | `changelog_type` | `markdown` | 与 GitHub Release 同口径 |
@@ -66,7 +66,7 @@
 |---|---|---|
 | Secret | `CURSEFORGE_TOKEN` | <https://www.curseforge.com/account/api-tokens> 生成 |
 | Variable | `CURSEFORGE_PROJECT_ID` | CF 的**数字**项目 id（项目页侧栏可见，不是 slug） |
-| Variable（可选） | `CURSEFORGE_RELEASE_TYPE` | 覆盖默认的 `alpha` |
+| Variable | `CURSEFORGE_RELEASE_TYPE` | 发布类型；本仓当前为 `release`（缺失时默认 `alpha`） |
 
 `GITHUB_TOKEN` 由 Actions 自动提供，用于建 GitHub Release，不需要手工配。
 
@@ -113,4 +113,4 @@ CF 项目必须**先在站点人工创建**（自动化只能往已有项目传�
 - [ ] 借用的美术素材已列进 `README.md` 的 License and credits（当前为空，没有借用件）。
 - [ ] 贴图仍是 `tools/gen-placeholder-textures.cjs` 生成的占位件时，正文与站点都不得声称美术已完工。
 - [ ] 指南书（`assets/ae2modularcells/ae2guide/`）的中英两份都跟着本次改动更新了——玩家点「打开指南」看到的是它。
-- [ ] 要发正式版就把 `CURSEFORGE_RELEASE_TYPE` 改成 `release`（默认是 `alpha`）。
+- [ ] 发布类型符合预期：`CURSEFORGE_RELEASE_TYPE` 当前为 `release`（缺失时默认 `alpha`）。
