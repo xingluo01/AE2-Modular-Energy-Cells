@@ -720,7 +720,7 @@ public class EnergyCellModuleBlockEntity extends AENetworkedPoweredBlockEntity
      * 「拼不成立方体的一堆」都不算——界面只在成型后才有东西可管（见 {@code docs/ARCHITECTURE.md} §3.2），
      * 未成型右键不开屏。</p>
      *
-     * <p>判据取核心手里的结构范围，而不是另加一个方块状态属性：成型与否不换模型，这里读的就是结构检测的结果，
+     * <p>判据取核心手里的结构范围，而不是另加一个方块状态属性：`FORMED` 只管外观切换，开屏仍读结构检测的结果，
      * 与界面上的账目同源。</p>
      */
     public boolean isFormed() {
@@ -1923,10 +1923,17 @@ public class EnergyCellModuleBlockEntity extends AENetworkedPoweredBlockEntity
     }
 
     /**
-     * 多块聚合的兄弟节点：整段结构里除自己以外的成员节点。
+     * 多块聚合的成员节点：整段结构里除自己以外的成员，**外加自己**。
      *
      * <p>网格用它把 N 块当作一个多块设备（通道、寻路、设备列表只算一次）。监控器没有节点，天然跳过；
      * 未成型或核心区块未加载时返回空——那时它只是自己一块。</p>
+     *
+     * <p><b>为什么必须含自己</b>：AE2LT（AE2 Lightning Tech Reborn）的无线频率链路拿这个方法判定
+     * 「虚拟连接还能不能留」——{@code MultiblockLinkReadiness#containsSelf} 逐项做身份比较，迭代器里
+     * 不出现该节点本身就判 false：已建立的链路会被主动拆除（链路状态落到 TARGET_NOT_READY），玩家看到
+     * 的是「频率卡连不上这段结构」。AE2 上游对两种写法都安全：寻路侧 {@code PathingCalculation} 显式跳过
+     * {@code otherNodes == pi}，ad-hoc 计费侧 {@code PathingService} 只是把成员加进 ignore 集合，自己重复
+     * 加一次不影响计费结果。</p>
      */
     private java.util.Iterator<appeng.api.networking.IGridNode> getMultiblockNodes() {
         var level = this.level;
@@ -1937,17 +1944,22 @@ public class EnergyCellModuleBlockEntity extends AENetworkedPoweredBlockEntity
         // AE2 的算路服务直接调这个方法，而且上游那一层没有 try（PathingService）——漏出去的异常就是
         // 服务端崩。所以这里自己兜：退化成「这一段没有多块兄弟」，通道会按每块各算一次，不至于崩。
         try {
-            var layout = new MultiblockScanner.Layout(core.structureOrigin, core.ownStats.side());
             var nodes = new java.util.ArrayList<appeng.api.networking.IGridNode>();
-            var cursor = new BlockPos.MutableBlockPos();
-            int count = layout.moduleCount();
-            for (int index = 0; index < count; index++) {
-                layout.modulePos(index, cursor);
-                if (level.getBlockEntity(cursor) instanceof EnergyCellModuleBlockEntity member && member != this) {
-                    var node = member.getMainNode().getNode();
-                    if (node != null) {
-                        nodes.add(node);
-                    }
+            // 自己排第一个：外部判定（见上方 javadoc）只认身份相等的节点对象，主节点就是被传进来的那个。
+            var self = getMainNode().getNode();
+            if (self != null) {
+                nodes.add(self);
+            }
+            // 成员表走 structureModules()：它带 level.isLoaded 守卫与 memberCache（见那边的注释）。
+            // 不能在这里逐格 getBlockEntity——AE2LT 每轮链路校验都会调本方法，逐格查既贵，还会把未加载的
+            // 成员区块同步加载进来（本仓为这类「停在 Saving worlds」留过记录）。
+            for (var member : structureModules()) {
+                if (member == this) {
+                    continue;
+                }
+                var node = member.getMainNode().getNode();
+                if (node != null) {
+                    nodes.add(node);
                 }
             }
             return nodes.iterator();

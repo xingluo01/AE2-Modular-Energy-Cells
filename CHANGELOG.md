@@ -4,6 +4,12 @@
 
 写法见 [docs/CHANGELOG_STYLE.md](docs/CHANGELOG_STYLE.md)：小节固定、一行一条、句首复用小节名当动词。体例底座是 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循语义化版本。
 
+## [0.1.2] - 2026-10-18
+
+### 支持
+
+- 支持**AE2 Lightning Tech 的无线频率链路**把模块结构纳入网络
+
 ## [0.1.1] - 2026-10-17
 
 ### 修复

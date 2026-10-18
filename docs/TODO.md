@@ -20,11 +20,11 @@
 - ✅ 三个等级方块（`basic_energy_cell_module` / `dense_...` / `superdense_...`）+ 方块物品 + 独立创造标签页
 - ✅ 方块实体：等级、组件槽内容、本方块容量与速率贡献、**核心位置引用**、结构账目快照
 - ✅ 不注册方块实体 ticker（`BlockEntityType` 带 ticker 就会每 tick 被逐台调用，函数体里写 `return` 省不了那次调度）；真要周期工作就挂 AE2 的 `IGridTickable`
-- ⏸ 方块状态不带成型标志：**成型不替换模型**，成型与否由连接位驱动（见 `docs/ARCHITECTURE.md` §2.4）。原计划的「成型/未成型外观切换属性」不再需要，M7 的视觉留位改在连接贴图上做
+- ✅ 方块状态带 `formed` 与 `fill`：模型按 `formed=false/true` 选（照 AE2 合成单元），边框按六向邻块现算；`FORMED` 只承担外观，不作开屏/联网判据（见 `docs/ARCHITECTURE.md` §2.4）
 
 ### M3 结构检测 — ✅ P1（第一阶段完成）
 
-- ✅ 检测算法（`common/logic/MultiblockScanner`）：从触发方块扩张**模块**连通体（不分等级，见下）→ 校验实心与立方 → 记录最小角（= 核心）与边长
+- ✅ 检测算法（`common/logic/MultiblockScanner`）：从触发方块扩张**模块**连通体（不分等级，见下）→ 校验实心与立方 → 记录最小角（`origin`）与边长（核心另按布局顺序在成员里挑，见待定项 2）
 - ✅ **允许混等级**（用户口径）：一段立方体里可混拼基础/致密/超致密；每块按自己那一档算 `D` 与 `D_v`，两个上限也是逐块之和（代表等级只用于界面文案，口径见 `docs/ARCHITECTURE.md` §2.3）
 - ✅ 缓存与失效：只在放置/破坏/组件变化时重算，绝不上 tick 扫描；结果随 NBT 持久化（`tierMask` 一并存，代表等级由掩码现推）
 - ✅ 上界保护：单次扫描不超过 `ModularCellConstants.MAX_BLOCKS`（4096），超界立刻放弃；临时对象只有两块定长数组（访问位图 + 队列）
@@ -33,7 +33,7 @@
 
 ### M4 能量池与网络接入 — ✅ P1
 
-- ✅ 核心方块实体持有网格节点（只有它注册节点；非核心的节点暴露面为空集，见 `getGridConnectableSides`）
+- ✅ 每块各交自己的网格节点（AE2 多块口径）；未成型暴露面为空集，成型后六面可连；只有核心登记为公开 `IAEPowerStorage`（见 `docs/ARCHITECTURE.md` §2.7）
 - ✅ 实现 AE2 的 `IAEPowerStorage`（**不是**平台 `IEnergyStorage`，口径见 `docs/ARCHITECTURE.md` §2.5）
 - ✅ 容量与速率按公式动态计算；结构或组件变化后重算上限（`setInternalMaxPower` 跟着账目走）
 - ✅ 单一能量池：能量只存在核心；非核心从任何面收的 FE 在同一 tick 转交核心（`funnelPowerIntoStorage`）
@@ -156,8 +156,8 @@ T_in = min(T_v × f_in, Σ V_in_max_j)         总输入速率
    - 后果要知道：1 块超密就能把整段的速率上限从 16 000 抬到 1 024 000，而基础块只有 1 000 AE/t——要 1024 块基础才可能触到新上限，所以混拼时上限几乎不生效。想要「上限跟主体等级走」就改成「取数量最多的那一档」，一行的事。
    - 改口径只需改 `EnergyCellModuleBlockEntity#applyStructure` 里挑 `capTier` 那几行（读档路径的重新收口在 `loadTag`，改口径时两处都要改）。
 1. **立方体判定口径**：需求写「实心立方体」，尺寸又写「边长 3–16」。三边必须相等，还是允许长方体（任一边 3–16）？——建议：**只认立方体**（三边相等），实现最简单、容量公式也自洽。
-2. **核心选取规则**：✅ 已定——结构内**坐标最小**的那一块（= 立方体最小角），见 `MultiblockScanner.Layout`。与「最小角」重合是有意的：找范围与找核心成了同一件事，缓存里只记一个位置。混等级不影响这条（核心的等级不参与账目，只当它是一块普通模块）。
-3. **拆结构的能量归属**：整段拆掉时池里的能量去哪？——建议：留在核心方块（其余方块本就只是一份容量贡献，没有自己的能量账户）。
+2. **核心选取规则**：✅ 已定（修订）——按 `MultiblockScanner.Layout#modulePos` 的顺序选**第一块储能模块**当核心（`EnergyCellModuleBlockEntity#firstModuleIn`）。监控器可以占最小角；整段全是监控器时没有账目可挂，判不成型。原口径「坐标最小那块 = 核心」已废，见 `docs/ARCHITECTURE.md` §2.4。
+3. **拆结构的能量归属**：✅ 已定——留在核心方块、随方块消失（其余方块本就只是一份容量贡献，没有自己的能量账户）。
 4. **单块是否也吃上限**：✅ 已定——单块也照公式吃自己那一档的上限（`V_max` / `V_in_max`），不开特例。公式下 N=1 时 `T_v = min(D_v, 该档 V_max)`；基础模块插 1 个 256m 组件时 `D_v = (1 000 + 268 435 456 × 0.0001) × 1.0 ≈ 27 844 AE/t`（256m 是容量侧组件，不计入 `C_tr`），会被这一档的 16 000 夹到 16 000。
 5. **组件折扣是否开成配置项**：✅ 已定——**不开**。k 与 kv 乘的是存储组件自己带来的值，属组件常量（改它等于改「组件有多强」，而那是组件自己的事），只保留编译期常量；进配置的是描述结构规模与输入口径的三项（b / bv / f_in），`ModularCellConstants` 里的常量降为默认值。
 6. **组件槽是否热插拔**：结构成型期间取出组件，容量掉到当前能量之下怎么办（AE2 原版的处理是允许超额、能量慢慢耗掉）？实现时对齐 AE2 上游行为。
@@ -169,9 +169,9 @@ T_in = min(T_v × f_in, Σ V_in_max_j)         总输入速率
     - **AppFlux 1.21-2.1.5-neoforge（`maven.modrinth:appflux:4x40hq9D`）**：`appflux:core_1k/4k/16k/64k/256k/1m/4m/16m/64m/256m` 都是 `NormalItem extends appeng.items.AEBaseItem`（只 `extends Item`）→ **不实现 `IStorageComponent`**，接口路径必然漏判。退回层由规则表 `common/BuiltInComponents` 的一条规则承担（命名空间 `appflux` + 前缀 `core_` + 后缀查 `StorageComponentTier`）。
     - AppFlux 的 `core_<档>` 里 k/m 指的是**字节（KiB）**（`ItemFECell` 构造 `kilobytes * 1024L`），与 AE2 组件的字节口径一致，所以能共用同一张档位表；`core_*` 本身不带 FE 能力，是它自产 FE 元件的合成材料。
 11. **终端样式档位 → 面板条数**：✅ 已定但可推翻——SMALL / MEDIUM / TALL / FULL → **4 / 6 / 8 / 填满窗口**条 18px 带（下限 4、上限 12，由 `EnergyModuleSlotSemantics.MIN_ROWS/MAX_ROWS` 定）。AE2 自己的 `TerminalStyle#getRows` 是「放得下几条的分数制」（1/4、2/4、3/4、全满），这里的行是固定 18px，直接给条数更好懂；想改回分数制只需改 `EnergyModuleTerminalScreen#targetBands` 一个方法。
-12. **频道占用**：✅ 已定——**不占频道**（与 AE2 上游一致）。上游的能源元件（普通与致密共用 EnergyCellBlockEntity）建节点时只挂 setIdlePowerUsage(0) 与 IAEPowerStorage / IGridTickable 服务，不加 REQUIRE_CHANNEL；全 AE2 用该旗标的是 Drive、ME 箱、合成单元、空间塔、P2P、接口、样板供应器等设备，能源元件不在其中。本模组照此：整段由核心接进网格，但核心不要求频道；非核心块靠 getGridConnectableSides 返回空集，本来就不接网格（只有一个网络节点）。
-    - 若将来要改成占频道：只能在建节点前设（createMainNode() 覆写里 setFlags(REQUIRE_CHANNEL)）——创建后调 setFlags 会抛 IllegalStateException，且改不到已建的节点。
-    - 后果要知道：一旦真加了这个旗标，频道不足时该段会被判为未激活、能量池不参与网格能量平衡。
+12. **频道占用**：✅ 已定（修订）——**整段占 1 条通道**。实现是 AE2 合成单元那套：构造时 `setFlags(MULTIBLOCK, REQUIRE_CHANNEL)`，多块语义让整段只吃 1 条；未成型时不接网格（暴露面为空），散模块不占通道。原「不占频道」的口径已废。
+    - 改回不占频道的代价：去掉 `REQUIRE_CHANNEL` 即可，但那样 `MULTIBLOCK` 不再带来通道合并；与 AE2 上游能源元件一致，也不再看频道是否足够。
+    - 频道不足时：该段被判未激活，能量池不参与网格能量平衡（这是占频道的固有行为）。
 13. **开发环境测试 mod：建筑手杖**：原作 Construction Wand 只发到 1.20.2/Forge，开发环境挂的是它在 1.21.1/NeoForge 上的续作 **Construction Wand - KOTS**（`maven.modrinth:construction-wand-kots:cFpoCw3t`，只进 `clientLocalRuntime`，**不引 API**）——用途只是实机看「用建筑手杖对着本模组方块延伸摆放」的观感。
 14. **手势标尺是否计入修正倍率**：当前 `ComponentGain#magnitude()` 只取值、不含倍率，而 OMNI 三组组件的值完全相同（同为档位值）——所以它们互为「同档同种」，手势无法在这三组之间互换（只能手动抠出来再插）。要让手势能换就得把倍率算进标尺，而那会推翻「倍率不该影响档位比较」的理由（见 `ComponentGain#magnitude` 的注释）。当前选择：不动。
 
@@ -181,7 +181,7 @@ T_in = min(T_v × f_in, Σ V_in_max_j)         总输入速率
 - **指南书已建**：`assets/ae2modularcells/ae2guide`（英/中两套 + 导航页），终端左侧「打开指南」直接指向它（样式文档的 `helpTopic`）。文案与显示名随改名同步（M8 剩下的是排版与插图）。
 - **访问转换已接入**：`src/main/resources/META-INF/accesstransformer.cfg`（目前只开 `Slot.x/y` 去 final，见 `docs/ARCHITECTURE.md` §6）。
 - **占位贴图是线框**：十二张方块贴图（3 档 × 4 张）由 `tools/gen-placeholder-textures.cjs` 脚本生成，只为「看得出连接关系是否生效」，不是美术。
-- **界面只看账目，不看能量**：管理终端显示的等级、边长、容量与速率是真的（走 `CellMath`），当前能量与网格接入是 M4 的事。
+- **界面只看账目，不看能量**：管理终端显示的等级、边长、容量与速率是真的（走 `CellMath`）；当前能量只以同步值显示，界面不驱动能量的注入/抽取。
 - **本阶段未经实机验证**：正确性止于编译通过与屏幕样式自检（退出码 0）。槽位与覆盖层的 1px 级落点、滚动条滑块位置、连接边框的观感都要在 `runClient` 里对过才算数——相关数值都是按贴图像素推出来的（推导过程写在样式文档的 `$comment` 里）。
 - **带格线的行带缺两张「首/末」变体**：贴图里只有 `rowTextTop`（自带顶边框）与 `rowSlotsBottom`（自带底边框）带表外缘；其余 4 张没有。行表动态化后会出现「首行是模块行」（取 `rowSlotsTop`）或「末行是标题行」（取 `rowTextBottom`），这两种情形下表外缘缺 1px 边线。修法二选一：补画 `rowSlotsTop`（带顶边框）与 `rowTextBottom`（带底边框）两张，或把外缘改成屏幕单画的 1px 线（与角色解耦）。
 - **组件槽对总线是「只写面」**：`Capabilities.ItemHandler.BLOCK` 已给三档模块方块实体注册，口径是「只进不出 + 只收存储组件 + 仅成型后开口」（`common/inventory/ComponentInsertOnlyItemHandler`）。导出/输出总线能把组件塞进去，导入/存储总线会「看得见组件、但永远搬不动」——这是有意为之，不是 bug。
@@ -197,7 +197,7 @@ T_in = min(T_v × f_in, Σ V_in_max_j)         总输入速率
 - **卡死修复（待实机确认）**：结构查询一律先在 `isLoaded` 之后才问区块——`resolveCore` / `moduleAt` / `tierOfModuleAt` / `getConnections` 都已加守卫，终端每拍同步在核心不在场时直接早退。病因推断与验证方式：日志停在 `Saving worlds` 不再续写、无崩溃产物（软卡死）；要确认就复现卡死瞬间抓一次 `jstack`，看 Server thread 栈顶是否落在 `resolveCore` / `ServerChunkCache.getChunk`。另外两处已知代价：① 邻块所在区块**未加载**时 `getConnections()` 不连线，区块边界的连接边框会短暂断开（不加载区块只能如此）；② 核心区块被卸时终端**不关屏**也不同步（只认「核心真的被拆」才关屏）。
 - ✅ **网格接入（已修）**：AE2 只在它自己的类型表上批量注册块能力 IN_WORLD_GRID_NODE_HOST（线缆侧走 GridHelper#getNodeHost 查它，没有 instanceof 扫描），第三方必须自己注册——AEModularCellsRegistries#registerCapabilities 现已为三档方块实体补上，成型后可被线缆/网络工具连接。
 - ✅ **组件槽对自动化是「整段视图」（已修）**：StructureComponentItemHandler 把整段各模块的组件槽摊平成一条序列，导出/输出总线按序插入就会分散落到不同模块。原来只暴露「总线贴着的那一块」，而总线会长期缓存目标，于是「这块满了」在玩家看来就是「怎么都塞不进去」。成员列表在核心上缓存（与行表同寿命），结构一变即失效。
-- ⬜ **已知代价：组件插入会触发整段重扫**：一次成功的组件插入走 `setItemDirect` → `onChangeInventory` → `rebuildStructure()`（上界 4096 方块）。小结构无感，大结构连续推送（导出总线）时会重复扫。解法方向：改成「标脏 + 每 tick 至多一次重扫」，且必须挂 AE2 的 `IGridTickable`（红线：不注册方块实体 ticker），不能自己 scheduleTick 到普通 `tick()`。
+- ✅ **组件插入不再重扫结构**：`onChangeInventory` 走轻路径（`refreshComponentGains` 只重算本块增益、把差值并进核心账目），不碰 `rebuildStructure`，导出总线连续推送也不会触发全量洪泛。口径见 `docs/ARCHITECTURE.md` §2.6。原记录（`setItemDirect` → `onChangeInventory` → `rebuildStructure()`，上界 4096 方块）已废。
 - 🔄 **两个监控器（进行中）**：方块与方块实体已注册（`energy_monitor` / `flow_monitor`，模型 side=monitor、上下=monitor_base，中英 lang 齐），结构件接口 `StructurePart` 已落地（检测与渲染共用判定；`applyStructure` 里监控器算合法成员、不参与容量/速率求和，并写入 `corePos` 供读数用）。**剩余**：正面朝向与读数渲染（BER：储能百分比 / AE-t 输入流量与 20 tick 吞吐量）、监控器与模块之间的边框连接口径。
 - 🔄 **三档模块自发光层（泛光已通，分档待接）**
   - **已落地**：`ConnectedModuleBakedModel` 在 `getQuads` 里先画一层发光面（`CubeBuilder#setEmissiveMaterial(true)`，AE2 控制器泛光的同一个 API；等价于模型里的 `neoforge_data` 满亮）再画基础面，靠基础面上透明的窗口露光；三档光贴图经 `models/block/*.json` 的 `textures` 段声明入图集（`install()` 里 `sprite(event, tier.id() + "_energy_cell_light")` 取；注意 `sprite(...)` 取的是**贴图路径**不是槽名，传错只会在日志里报 missingno，不会编译报错）。

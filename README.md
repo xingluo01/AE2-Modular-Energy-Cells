@@ -24,7 +24,7 @@ The two cap columns are **per module**: the whole structure's cap is the sum ove
 ### One cube, one battery
 
 - A solid cube of modules (**tiers can be mixed**), from 3×3×3 up to 16×16×16.
-- Once formed, the cube is a single energy storage on the ME network: one node, one shared energy pool, cables from any face.
+- Once formed, the cube is a single energy storage on the ME network: one shared energy pool, cables from any face.
 - Capacity is summed per block: `D = (A + Σ S_i × k) × (1 + b × C)`, so the cube holds `T = Σ D`.
 - Transfer rate is summed per block too: `D_v = (V + Σ Sv_i × kv) × (1 + bv × C)`, and the cap is summed as well: `T_v = min(Σ D_v, Σ V_max_j)` — expanding the cube really does raise throughput. Charging is halved and capped by the summed input cap: `T_in = min(T_v × f_in, Σ V_in_max_j)`. `T_in` is enforced on the FE / external path (per tick); the AE grid injects through AE2's own `final` `injectAEPower`, which a subtype cannot throttle.
 - Storage components do both jobs at different discounts: `k = 0.005` for capacity, `kv = 0.0001` for rate; filling slots multiplies further (`b = 0.5` capacity, `bv = 0.1` rate).
