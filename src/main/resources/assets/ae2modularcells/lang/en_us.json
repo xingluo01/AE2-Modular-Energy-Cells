@@ -1,8 +1,8 @@
 {
-  "block.ae2modularcells.basic_energy_cell_module": "Modular Basic Energy Unit",
-  "block.ae2modularcells.dense_energy_cell_module": "Modular Dense Energy Unit",
-  "block.ae2modularcells.superdense_energy_cell_module": "Modular Superdense Energy Unit",
-  "block.ae2modularcells.blank_energy_unit": "Blank Modular Energy Unit",
+  "block.ae2modularcells.basic_energy_cell_module": "Basic Energy Module",
+  "block.ae2modularcells.dense_energy_cell_module": "Dense Energy Module",
+  "block.ae2modularcells.superdense_energy_cell_module": "Superdense Energy Module",
+  "block.ae2modularcells.blank_energy_unit": "Blank Energy Module",
   "block.ae2modularcells.upgrade_capacity_module": "Upgrade Capacity Module",
   "block.ae2modularcells.energy_monitor": "Energy Storage Monitor",
   "block.ae2modularcells.flow_monitor": "Energy Flow Monitor",

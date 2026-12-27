@@ -1,7 +1,7 @@
 ---
 navigation:
   parent: index.md
-  title: Blank Energy Unit
+  title: Blank Energy Module
   icon: blank_energy_unit
   position: 4
 item_ids:
@@ -10,7 +10,7 @@ categories:
 - devices
 ---
 
-# Blank Energy Unit
+# Blank Energy Module
 
 The crafting intermediate for all three module tiers. It stores nothing, never forms, and does not connect to the ME network.
 

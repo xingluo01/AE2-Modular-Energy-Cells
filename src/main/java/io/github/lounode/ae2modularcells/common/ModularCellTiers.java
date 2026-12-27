@@ -86,15 +86,15 @@ public final class ModularCellTiers {
     private static final EnergyCellTier SUPERDENSE_INSTANCE =
             new EnergyCellTier(SUPERDENSE_ID, 12_800_000L, 64_000L, 3, 1_024_000L);
 
-    /** 模块化基础能量单元：200 kAE / 块，1 个组件槽位。 */
+    /** 基础能源模块：200 kAE / 块，1 个组件槽位。 */
     public static final DeferredHolder<EnergyCellTier, EnergyCellTier> BASIC =
             TIERS.register(BASIC_ID, () -> BASIC_INSTANCE);
 
-    /** 模块化致密能量单元：1.6 MAE / 块，2 个组件槽位。 */
+    /** 致密能源模块：1.6 MAE / 块，2 个组件槽位。 */
     public static final DeferredHolder<EnergyCellTier, EnergyCellTier> DENSE =
             TIERS.register(DENSE_ID, () -> DENSE_INSTANCE);
 
-    /** 模块化超密能量单元：12.8 MAE / 块，3 个组件槽位。 */
+    /** 超密能源模块：12.8 MAE / 块，3 个组件槽位。 */
     public static final DeferredHolder<EnergyCellTier, EnergyCellTier> SUPERDENSE =
             TIERS.register(SUPERDENSE_ID, () -> SUPERDENSE_INSTANCE);
 

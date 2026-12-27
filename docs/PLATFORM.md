@@ -23,9 +23,9 @@ Installing **Jade** adds the structure readout described below.
 
 | Module | Storage per block | Component slots | Rate per block | Rate cap per block | Input cap per block |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| Modular Basic Energy Unit | 200 kAE | 1 | 1 kAE/t | 16 kAE/t | 8 kAE/t |
-| Modular Dense Energy Unit | 1.6 MAE | 2 | 8 kAE/t | 128 kAE/t | 64 kAE/t |
-| Modular Superdense Energy Unit | 12.8 MAE | 3 | 64 kAE/t | 1024 kAE/t | 512 kAE/t |
+| Basic Energy Module | 200 kAE | 1 | 1 kAE/t | 16 kAE/t | 8 kAE/t |
+| Dense Energy Module | 1.6 MAE | 2 | 8 kAE/t | 128 kAE/t | 64 kAE/t |
+| Superdense Energy Module | 12.8 MAE | 3 | 64 kAE/t | 1024 kAE/t | 512 kAE/t |
 
 A single module standing on its own still works as a small energy cell.
 
@@ -79,7 +79,7 @@ Item tooltips list base storage. With Jade installed, looking at a module shows 
 
 Every block is craftable in survival:
 
-- **Blank Modular Energy Unit** — certus quartz gems and fluix dust.
+- **Blank Energy Module** — certus quartz gems and fluix dust.
 - **Basic / Dense module** — a blank unit with AE2's regular / dense energy cell.
 - **Dense module (upgrade)** — eight basic modules and a calculation processor.
 - **Superdense module** — a blank unit with MEGA Cells' MEGA Energy Cell; promote a dense module instead if you would rather not build the cells (with MEGA Cells installed that upgrade takes an accumulation processor, without it a calculation processor).

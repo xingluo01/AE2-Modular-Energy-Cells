@@ -7,7 +7,7 @@ import net.minecraft.world.level.block.state.BlockState;
 import appeng.blockentity.AEBaseBlockEntity;
 
 /**
- * 空白能量单元的方块实体。
+ * 空白能源模块的方块实体。
  *
  * <p><b>它不存任何数据，存在的唯一理由是让 AE 的扳手认它。</b>AE2 的拆除钩子
  * （{@code appeng.hooks.WrenchHook#onPlayerUseBlock}）只对 {@link AEBaseBlockEntity} 的子类生效：

@@ -1,7 +1,7 @@
 ---
 navigation:
   parent: index.md
-  title: 空白能量单元
+  title: 空白能源模块
   icon: blank_energy_unit
   position: 4
 item_ids:
@@ -10,7 +10,7 @@ categories:
 - devices
 ---
 
-# 空白能量单元
+# 空白能源模块
 
 合成三档模块的中间体。它不储能、不成型，也不接入 ME 网络。
 

@@ -1,8 +1,8 @@
 {
-  "block.ae2modularcells.basic_energy_cell_module": "模块化基础能量单元",
-  "block.ae2modularcells.dense_energy_cell_module": "模块化致密能量单元",
-  "block.ae2modularcells.superdense_energy_cell_module": "模块化超密能量单元",
-  "block.ae2modularcells.blank_energy_unit": "模块化空白能量单元",
+  "block.ae2modularcells.basic_energy_cell_module": "基础能源模块",
+  "block.ae2modularcells.dense_energy_cell_module": "致密能源模块",
+  "block.ae2modularcells.superdense_energy_cell_module": "超密能源模块",
+  "block.ae2modularcells.blank_energy_unit": "空白能源模块",
   "block.ae2modularcells.upgrade_capacity_module": "升级容量模块",
   "block.ae2modularcells.energy_monitor": "储能监控器",
   "block.ae2modularcells.flow_monitor": "能量流量监控器",

@@ -17,9 +17,9 @@ The per-block rate cap is **per storage module**: the whole structure's cap is t
 
 | Module | Base capacity A | Base rate V | Rate cap per module |
 | --- | ---: | ---: | ---: |
-| Modular Basic Energy Unit | 200 kAE | 1 kAE/t | 16 kAE/t |
-| Modular Dense Energy Unit | 1.6 MAE | 8 kAE/t | 128 kAE/t |
-| Modular Superdense Energy Unit | 12.8 MAE | 64 kAE/t | 1024 kAE/t |
+| Basic Energy Module | 200 kAE | 1 kAE/t | 16 kAE/t |
+| Dense Energy Module | 1.6 MAE | 8 kAE/t | 128 kAE/t |
+| Superdense Energy Module | 12.8 MAE | 64 kAE/t | 1024 kAE/t |
 
 ### One cube, one battery
 
