@@ -15,7 +15,7 @@ import io.github.lounode.ae2modularcells.common.block.EnergyCellModuleBlock;
 import io.github.lounode.ae2modularcells.common.block.UpgradeCapacityModuleBlock;
 
 /**
- * 物品 tooltip 补充：储能模块方块物品的基础储能，以及升级容量模块的功能说明。
+ * 物品 tooltip 补充：储能模块方块物品的基础储能，以及升级容量模块提供的升级槽数量。
  *
  * <p><b>数值一律现推，不写死</b>：从物品底下的那个 {@link EnergyCellModuleBlock} 取它的
  * {@code EnergyCellTier}（{@code baseCapacity()}），再按当前 {@link NumberDisplayMode} 格式化为带合适后缀的
@@ -60,7 +60,6 @@ public final class ModuleTooltipHandler {
             var slots = Component.literal(String.valueOf(UpgradeCapacityModuleBlock.UPGRADE_SLOT_COUNT))
                     .withStyle(ChatFormatting.GRAY);
             lines.add(Component.translatable("tooltip.ae2modularcells.upgrade_capacity_module.1").append(slots));
-            lines.add(Component.translatable("tooltip.ae2modularcells.upgrade_capacity_module.2"));
         }
     }
 
