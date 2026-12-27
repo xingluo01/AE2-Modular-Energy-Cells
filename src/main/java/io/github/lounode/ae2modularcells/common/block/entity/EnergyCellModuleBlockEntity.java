@@ -294,20 +294,28 @@ public class EnergyCellModuleBlockEntity extends AENetworkedPoweredBlockEntity
     /**
      * 结构里所有升级容量模块的方块实体，按布局遍历序（与成员缓存同序）。
      *
+     * <p>从任意成员（不只是核心）调用都要能扫到整段：右键打开的终端拿到的可能是非核心那块模块，而
+     * {@code structureOrigin} / 整段账目只在核心上，所以这里先解析核心，再按核心的范围遍历。</p>
+     *
      * <p>每次现扫布局（上界 4096 次 {@code getBlockEntity}）：调用点在终端装卡、拆卡与 Shift 右键，属于
      * 低频交互，不值得再维护一份会过期的缓存。</p>
      */
     public List<UpgradeCapacityModuleBlockEntity> structureUpgradeModules() {
         var level = this.level;
-        if (level == null || this.structureOrigin == null) {
+        if (level == null) {
+            return List.of();
+        }
+        var core = resolveCore();
+        if (core == null || core.structureOrigin == null) {
             return List.of();
         }
         List<UpgradeCapacityModuleBlockEntity> out = new ArrayList<>();
-        int span = this.ownStats.side();
+        int span = core.ownStats.side();
         for (int dx = 0; dx < span; dx++) {
             for (int dy = 0; dy < span; dy++) {
                 for (int dz = 0; dz < span; dz++) {
-                    if (level.getBlockEntity(this.structureOrigin.offset(dx, dy, dz)) instanceof UpgradeCapacityModuleBlockEntity module) {
+                    var pos = core.structureOrigin.offset(dx, dy, dz);
+                    if (level.isLoaded(pos) && level.getBlockEntity(pos) instanceof UpgradeCapacityModuleBlockEntity module) {
                         out.add(module);
                     }
                 }
@@ -316,9 +324,10 @@ public class EnergyCellModuleBlockEntity extends AENetworkedPoweredBlockEntity
         return out;
     }
 
-    /** 结构里升级容量模块的方块数（不建列表）。 */
+    /** 结构里升级容量模块的方块数（不建列表）；非核心成员同样向核心取整段值。 */
     public int upgradeModuleCount() {
-        return this.ownStats.upgradeModules();
+        var core = resolveCore();
+        return core != null ? core.ownStats.upgradeModules() : 0;
     }
 
     /**

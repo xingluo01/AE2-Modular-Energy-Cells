@@ -99,6 +99,10 @@ public class UpgradeCapacityModuleBlockEntity extends AEBaseInvBlockEntity {
             return false;
         }
         this.cards.setItemDirect(0, stack.copyWithCount(1));
+        this.setChanged();
+        if (!this.loading) {
+            requestStructureRescan();
+        }
         return true;
     }
 
@@ -109,6 +113,10 @@ public class UpgradeCapacityModuleBlockEntity extends AEBaseInvBlockEntity {
             return ItemStack.EMPTY;
         }
         this.cards.setItemDirect(0, ItemStack.EMPTY);
+        this.setChanged();
+        if (!this.loading) {
+            requestStructureRescan();
+        }
         return current;
     }
 
