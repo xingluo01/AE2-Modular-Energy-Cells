@@ -103,6 +103,9 @@ public final class AEModularCellsRegistries {
                         output.accept(AEModularCellsRegistries.BLANK_ENERGY_UNIT_ITEM.get());
                         output.accept(AEModularCellsRegistries.ENERGY_MONITOR_ITEM.get());
                         output.accept(AEModularCellsRegistries.FLOW_MONITOR_ITEM.get());
+                        output.accept(AEModularCellsRegistries.UPGRADE_CAPACITY_MODULE_ITEM.get());
+                        output.accept(AEModularCellsRegistries.SUPER_CAPACITY_CARD.get());
+                        output.accept(AEModularCellsRegistries.ADVANCED_SUPER_CAPACITY_CARD.get());
                     })
                     .build());
 
