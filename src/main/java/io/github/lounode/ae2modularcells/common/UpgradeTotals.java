@@ -8,20 +8,20 @@ package io.github.lounode.ae2modularcells.common;
  * {@link #effectiveSuperCards()}）：</p>
  *
  * <pre>
- * b' = min(b, s)              （高级超容卡先配，最多与储能模块数相同）
+ * b' = min(b, s)              （大型超容卡先配，最多与储能模块数相同）
  * a' = min(a, s − b')         （超容卡再配剩下的储能模块）
  * </pre>
  *
  * <p>{@code s} 是结构里<b>储能模块</b>的方块数（不是升级容量模块数）。超出的超容卡仍留在槽里、结构照常成型，
- * 只是不参与乘算——这就是「每张超容卡至少要有一个储能模块配对，否则不生效」的全部实现。能源卡与高级能源卡
+ * 只是不参与乘算——这就是「每张超容卡至少要有一个储能模块配对，否则不生效」的全部实现。能源卡与大型能源卡
  * 不参与配对，装几张就平添几份。</p>
  *
  * @param storageModules           储能模块方块数（s）
  * @param upgradeModules           升级容量模块方块数
  * @param energyCards              AE2 能源卡张数
- * @param greaterEnergyCards       MEGA 高级能源卡张数
+ * @param greaterEnergyCards       MEGA 大型能源卡张数
  * @param superCapacityCards       超容卡张数（a）
- * @param advancedSuperCapacityCards 高级超容卡张数（b）
+ * @param advancedSuperCapacityCards 大型超容卡张数（b）
  */
 public record UpgradeTotals(int storageModules, int upgradeModules, int energyCards, int greaterEnergyCards,
         int superCapacityCards, int advancedSuperCapacityCards) {
@@ -38,12 +38,12 @@ public record UpgradeTotals(int storageModules, int upgradeModules, int energyCa
         advancedSuperCapacityCards = Math.max(0, advancedSuperCapacityCards);
     }
 
-    /** 实际参与乘算的高级超容卡张数 {@code b'}。 */
+    /** 实际参与乘算的大型超容卡张数 {@code b'}。 */
     public int effectiveAdvancedSuperCards() {
         return Math.min(advancedSuperCapacityCards, storageModules);
     }
 
-    /** 实际参与乘算的超容卡张数 {@code a'}：先扣掉高级超容卡占用的配对名额。 */
+    /** 实际参与乘算的超容卡张数 {@code a'}：先扣掉大型超容卡占用的配对名额。 */
     public int effectiveSuperCards() {
         return Math.min(superCapacityCards, Math.max(0, storageModules - effectiveAdvancedSuperCards()));
     }

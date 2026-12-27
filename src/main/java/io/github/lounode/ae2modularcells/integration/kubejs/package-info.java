@@ -14,7 +14,6 @@
  *         .transferRate(2000)
  *         .componentSlots(2)
  *         .maxTransferRate(32000)
- *         .maxInputRate(16000)
  * })
  * }</pre>
  *

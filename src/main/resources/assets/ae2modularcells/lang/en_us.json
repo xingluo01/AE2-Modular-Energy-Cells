@@ -7,7 +7,7 @@
   "block.ae2modularcells.energy_monitor": "Energy Storage Monitor",
   "block.ae2modularcells.flow_monitor": "Energy Flow Monitor",
   "item.ae2modularcells.super_capacity_card": "Super Capacity Card",
-  "item.ae2modularcells.advanced_super_capacity_card": "Advanced Super Capacity Card",
+  "item.ae2modularcells.advanced_super_capacity_card": "Greater Super Capacity Card",
   "itemGroup.ae2modularcells": "AE2 Modular Energy Units",
   "itemGroup.ae2modularcells.extensions": "AE2 Modular Energy Units: External",
   "gui.ae2modularcells.energy_module_terminal.title": "Energy Module Terminal",
@@ -23,12 +23,9 @@
   "jade.ae2modularcells.not_formed": "Not formed",
   "jade.ae2modularcells.formed": "Formed",
   "jade.ae2modularcells.module_size": "Structure side: %s",
-  "tooltip.ae2modularcells.base_capacity": "Base storage: %s AE",
-  "tooltip.ae2modularcells.base_input_rate_cap": "Base input rate cap: %s AE/t",
+  "tooltip.ae2modularcells.base_capacity_label": "Base storage: ",
   "tooltip.ae2modularcells.upgrade_capacity_module.1": "Placed in a Modular Energy Unit structure; provides 1 upgrade card slot",
   "tooltip.ae2modularcells.upgrade_capacity_module.2": "The card is stored inside this module and drops with it",
-  "tooltip.ae2modularcells.super_capacity_card": "Structure base storage x1.0035 (each needs 1 storage module to pair with, otherwise inactive)",
-  "tooltip.ae2modularcells.advanced_super_capacity_card": "Structure base storage x1.007 (each needs 1 storage module to pair with, otherwise inactive)",
   "gui.ae2modularcells.display_mode.letters": "Letter notation",
   "gui.ae2modularcells.display_mode.scientific": "Scientific notation",
   "gui.ae2modularcells.display_mode.engineering": "Engineering notation",
@@ -43,5 +40,5 @@
   "ae2modularcells.config.cells.coefficients": "Coefficients",
   "ae2modularcells.config.cells.coefficients.description": "The coefficients still configurable in the capacity and rate formulas. Changing them changes the input rate of structures.",
   "ae2modularcells.config.cells.coefficients.inputRatio": "Input Ratio (f_in)",
-  "ae2modularcells.config.cells.coefficients.inputRatio.description": "Input cap of the whole structure = total rate x f_in, then clamped by the sum of the per-block input caps."
+  "ae2modularcells.config.cells.coefficients.inputRatio.description": "Input rate of the whole structure = total rate x f_in."
 }

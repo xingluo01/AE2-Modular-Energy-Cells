@@ -1,5 +1,6 @@
 package io.github.lounode.ae2modularcells.client;
 
+import net.minecraft.ChatFormatting;
 import net.minecraft.network.chat.Component;
 import net.minecraft.world.item.BlockItem;
 import net.minecraft.world.item.ItemStack;
@@ -9,19 +10,17 @@ import net.neoforged.fml.common.EventBusSubscriber;
 import net.neoforged.neoforge.event.entity.player.ItemTooltipEvent;
 
 import io.github.lounode.ae2modularcells.AE2ModularCells;
-import io.github.lounode.ae2modularcells.AEModularCellsRegistries;
 import io.github.lounode.ae2modularcells.client.gui.NumberDisplayMode;
 import io.github.lounode.ae2modularcells.common.block.EnergyCellModuleBlock;
 import io.github.lounode.ae2modularcells.common.block.UpgradeCapacityModuleBlock;
 
 /**
- * 物品 tooltip 补充：储能模块方块物品两行基础数值（基础储能 / 基础输入速率上限），以及升级容量模块与两张
- * 自制升级卡的功能说明。
+ * 物品 tooltip 补充：储能模块方块物品的基础储能，以及升级容量模块的功能说明。
  *
- * <p><b>数值一律现推，不写死</b>：两个数都从物品底下的那个 {@link EnergyCellModuleBlock} 取它的
- * {@code EnergyCellTier}（{@code baseCapacity()} / {@code maxInputRate()}），语言文件里只有标签、没有数字。
- * 所以谁注册的等级都自动带上这两行——内置三档、{@code api} 包那条注册路径、KubeJS 脚本注册的，都不需要额外
- * 接线。旧版第三行「存储组件槽」已随组件槽体系一起移除。</p>
+ * <p><b>数值一律现推，不写死</b>：从物品底下的那个 {@link EnergyCellModuleBlock} 取它的
+ * {@code EnergyCellTier}（{@code baseCapacity()}），再按当前 {@link NumberDisplayMode} 格式化为带合适后缀的
+ * 数字，拼成「基础储能：<灰色>N AE</灰色>」的 tooltip——不靠语言文件手工登记每个等级的数字。谁注册的等级都
+ * 自动带上这一行；旧版输入速率上限一行随模块不再提供输入上限一起删除。</p>
  *
  * <p><b>为什么不给物品写 {@code appendHoverText}</b>：那要求每个模块物品是一个自定义 Item 子类。而 KubeJS
  * 那边的 {@code ModuleItemBuilder} 交出来的就是普通 {@code BlockItem}，第三方也可能自己 {@code new BlockItem}——
@@ -35,9 +34,8 @@ import io.github.lounode.ae2modularcells.common.block.UpgradeCapacityModuleBlock
 @EventBusSubscriber(modid = AE2ModularCells.MOD_ID, value = Dist.CLIENT)
 public final class ModuleTooltipHandler {
 
-    /** 两行数值 tooltip 的键。 */
-    private static final String BASE_CAPACITY = "tooltip.ae2modularcells.base_capacity";
-    private static final String BASE_INPUT_RATE_CAP = "tooltip.ae2modularcells.base_input_rate_cap";
+    /** 基础储能行的标签键；数字由代码按注册值生成，语言文件里只有标签、没有数字。 */
+    private static final String BASE_CAPACITY_LABEL = "tooltip.ae2modularcells.base_capacity_label";
 
     private ModuleTooltipHandler() {
     }
@@ -52,25 +50,15 @@ public final class ModuleTooltipHandler {
         var module = moduleBlockOf(stack);
         if (module != null) {
             var tier = module.tier();
-            var mode = NumberDisplayMode.current();
-            lines.add(Component.translatable(BASE_CAPACITY, mode.format(tier.baseCapacity())));
-            // 这一行给的是输入方向的封顶（V_in_max），不是基础速率 V：项目里「输入速率」一直指充能方向
-            // （见终端那行 gui.ae2modularcells.input_rate 与指南里的 V_in_max），基础速率是另一个数。
-            lines.add(Component.translatable(BASE_INPUT_RATE_CAP, mode.format(tier.maxInputRate())));
+            var value = Component.literal(NumberDisplayMode.current().format(tier.baseCapacity()) + " AE")
+                    .withStyle(ChatFormatting.GRAY);
+            lines.add(Component.translatable(BASE_CAPACITY_LABEL).append(value));
             return;
         }
         if (stack.getItem() instanceof BlockItem blockItem
                 && blockItem.getBlock() instanceof UpgradeCapacityModuleBlock) {
             lines.add(Component.translatable("tooltip.ae2modularcells.upgrade_capacity_module.1"));
             lines.add(Component.translatable("tooltip.ae2modularcells.upgrade_capacity_module.2"));
-            return;
-        }
-        if (stack.is(AEModularCellsRegistries.SUPER_CAPACITY_CARD.get())) {
-            lines.add(Component.translatable("tooltip.ae2modularcells.super_capacity_card"));
-            return;
-        }
-        if (stack.is(AEModularCellsRegistries.ADVANCED_SUPER_CAPACITY_CARD.get())) {
-            lines.add(Component.translatable("tooltip.ae2modularcells.advanced_super_capacity_card"));
         }
     }
 

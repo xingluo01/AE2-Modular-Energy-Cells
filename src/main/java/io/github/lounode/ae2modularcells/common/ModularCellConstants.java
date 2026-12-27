@@ -28,7 +28,7 @@ public final class ModularCellConstants {
     public static final int MAX_BLOCKS = MAX_SIDE * MAX_SIDE * MAX_SIDE;
 
     /**
-     * 输入比例系数 f_in：充能速率 = 总速率 × f_in，再被等级的 V_in_max 夹住。
+     * 输入比例系数 f_in：充能速率 = 总速率 × f_in（模块不再提供逐块输入上限）。
      *
      * <p>取 0.5 而不是 1.0：放电（供应网络）保持全速，充能侧折半，避免一座超大结构在几秒内被灌满
      * 而失去「容量」这件事的意义。这里是默认值，运行时取值见 {@code common.config.ModularCellConfig}。</p>

@@ -35,7 +35,6 @@ import io.github.lounode.ae2modularcells.AE2ModularCells;
  *         .transferRate(2000)
  *         .componentSlots(2)
  *         .maxTransferRate(32000)
- *         .maxInputRate(16000)
  * })
  * }</pre>
  *

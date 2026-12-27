@@ -250,7 +250,7 @@ public class EnergyCellModuleBlockEntity extends AENetworkedPoweredBlockEntity
      * 把手里的升级卡装进本段结构的升级容量模块（储能模块 Shift + 右键的落点）。
      *
      * <p>口径：先找空槽；没有空槽时，只有「同类别里更高的那一级」才允许顶替低一级的卡
-     * （AE2 能源卡 → MEGA 高级能源卡、超容卡 → 高级超容卡），换下来的旧卡交还给调用方处理。
+     * （AE2 能源卡 → MEGA 大型能源卡、超容卡 → 大型超容卡），换下来的旧卡交还给调用方处理。
      * 需要结构已成型；找不到可装的升级容量模块时返回失败。</p>
      */
     public UpgradeInstallResult installUpgradeCard(ItemStack held) {
@@ -352,9 +352,9 @@ public class EnergyCellModuleBlockEntity extends AENetworkedPoweredBlockEntity
      * <p>这是「任何模块的面都能输入 FE」的落点——每个模块都暴露能力，但收到的能量都写成同一个池子。
      * 核心不在场时退回写自己那份，不至于把送进来的能量直接丢掉。</p>
      *
-     * <p><b>入力额度</b>：整段输入速率的上限是 {@code T_in = min(T_v × f_in, Σ V_in_max_j)}，按一小段窗口结算
-     * （令牌桶，见 {@link #remainingInputBudget()}）——长期平均等于 {@code T_in}，同时允许外部源隔几 tick 推一次。
-     * 超出额度的部分原样退回。</p>
+     * <p><b>入力额度</b>：整段输入速率的上限是 {@code T_in = T_v × f_in}（模块不再提供逐块输入上限），按一小段
+     * 窗口结算（令牌桶，见 {@link #remainingInputBudget()}）——长期平均等于 {@code T_in}，同时允许外部源隔几 tick
+     * 推一次。超出额度的部分原样退回。</p>
      *
      * <p><b>这条路盖住了谁</b>：外部电源（FE，经 AE2 的 {@code injectExternalPower}）与外力均落在这里。
      * 但 <b>AE 网格的注入不经过本方法</b>——AE2 的 {@code EnergyService} 直接调 {@code injectAEPower}，
@@ -1319,7 +1319,6 @@ public class EnergyCellModuleBlockEntity extends AENetworkedPoweredBlockEntity
         long baseCapacity = 0L;
         long rate = 0L;
         long rateCap = 0L;
-        long inputCap = 0L;
         // 升级统计：储能模块数 s、升级容量模块数，以及四类升级卡张数（超容卡的生效张数由 UpgradeTotals 算）。
         int storageModules = 0;
         int upgradeModules = 0;
@@ -1400,7 +1399,6 @@ public class EnergyCellModuleBlockEntity extends AENetworkedPoweredBlockEntity
             baseCapacity += moduleTier.baseCapacity();
             rate += moduleTier.baseTransferRate();
             rateCap += moduleTier.maxTransferRate();
-            inputCap += moduleTier.maxInputRate();
             tierMask |= StructureStats.tierBit(moduleTier);
             if (ModularCellTiers.indexOf(moduleTier) > ModularCellTiers.indexOf(capTier)) {
                 capTier = moduleTier;
@@ -1409,7 +1407,7 @@ public class EnergyCellModuleBlockEntity extends AENetworkedPoweredBlockEntity
         var upgrades = new UpgradeTotals(storageModules, upgradeModules, energyCards, greaterEnergyCards, superCards,
                 advancedSuperCards);
         long capacity = CellMath.totalCapacity(baseCapacity, upgrades);
-        var stats = StructureStats.of(capTier, tierMask, layout.side(), capacity, rate, rateCap, inputCap, upgrades);
+        var stats = StructureStats.of(capTier, tierMask, layout.side(), capacity, rate, rateCap, upgrades);
 
         for (int index = 0; index < count; index++) {
             layout.modulePos(index, cursor);
@@ -1873,10 +1871,9 @@ public class EnergyCellModuleBlockEntity extends AENetworkedPoweredBlockEntity
             data.putLong("capacity", this.ownStats.totalCapacity());
             data.putLong("rate", this.ownStats.totalTransferRate());
             data.putLong("input", this.ownStats.totalInputRate());
-            // 上限是逐块提供量之和，读档时拿不到那一段方块，所以把两个和也存下——否则 `rate` 重新收口时
+            // 速率上限是逐块提供量之和，读档时拿不到那一段方块，所以把这个和存下——否则 `rate` 重新收口时
             // 只能退回去拿「代表等级」的上限夹，读档后的账目会与存档前不一致。
             data.putLong("rateCap", this.ownStats.rateCapSum());
-            data.putLong("inputCap", this.ownStats.inputCapSum());
             // 混等级：整段出现过哪几档要跟着走。代表等级（取最高档）由掩码现推，不另存一份会对不上的数。
             data.putInt("tierMask", this.ownStats.tierMask());
             // 升级统计：储能模块数、升级容量模块数与四类卡张数。卡的真实内容存在各升级模块自己的方块实体里，
@@ -1897,11 +1894,10 @@ public class EnergyCellModuleBlockEntity extends AENetworkedPoweredBlockEntity
      * <p>掩码缺失（旧存档）或一个位都对不上时，退到「这一块自己的档」；旧存档必然是整段同档，此时自身档恰好
      * 就是正确档。</p>
      *
-     * <p>推错的影响：容量直接读存档里的数，不受影响；但两个上限的和（{@code Σ V_max_j} / {@code Σ V_in_max_j}）
-     * 老存档里没有，只能退用「代表等级」的上限来收口 {@code T_v = min(Σ D_vj, ·)} 与
-     * {@code T_in = min(T_v × f_in, ·)}，推低会把两个上限都取小。所以调用方拿到它之后必须拿它把 {@code rate}
-     * 重新夹一次（见 {@link #loadTag}）——不能直接把存档里的 rate 当结果。混拼结构的这个偏差会持续到下一次
-     * 结构变更（那时会重算并按新口径存下两个和）。</p>
+     * <p>推错的影响：容量直接读存档里的数，不受影响；但速率上限的和（{@code Σ V_max_j}）老存档里没有，
+     * 只能退用「代表等级」的上限来收口 {@code T_v = min(Σ D_vj, ·)}，推低会把速率上限取小。所以调用方拿到它
+     * 之后必须拿它把 {@code rate} 重新夹一次（见 {@link #loadTag}）——不能直接把存档里的 rate 当结果。混拼结构
+     * 的这个偏差会持续到下一次结构变更（那时会重算并按新口径存下那个和）。</p>
      */
     private EnergyCellTier highestTier(int tierMask) {
         var highest = tier;
@@ -1949,10 +1945,9 @@ public class EnergyCellModuleBlockEntity extends AENetworkedPoweredBlockEntity
         }
         int tierMask = data.getInt("tierMask");
         var capTier = highestTier(tierMask);
-        // 上限之和跟着存档走；老存档（没有这两个键）退回「按代表等级的上限」这条旧口径，
+        // 速率上限之和跟着存档走；老存档（没有这个键）退回「按代表等级的上限」这条旧口径，
         // 下一次结构变更就会重算成新口径——存档不会因为口径升级而读出违反公式的账目。
         long rateCap = data.contains("rateCap") ? data.getLong("rateCap") : capTier.maxTransferRate();
-        long inputCap = data.contains("inputCap") ? data.getLong("inputCap") : capTier.maxInputRate();
         // rate 必须重新收口，不能直接把存档里的数当结果：
         // 上一版（上限还没接上时）写下的存档里 rate 是未收口的和，掩码丢失时代表等级也可能取小——
         // 两者都会得出一份违反 T_v = min(Σ D_vj, Σ V_max_j) 的账目，而这份账目正是能量面的口径。
@@ -1960,7 +1955,7 @@ public class EnergyCellModuleBlockEntity extends AENetworkedPoweredBlockEntity
                 data.contains("storageModules") ? data.getInt("storageModules") : side * side * side,
                 data.getInt("upgradeModules"), data.getInt("energyCards"), data.getInt("greaterEnergyCards"),
                 data.getInt("superCards"), data.getInt("advancedSuperCards"));
-        this.ownStats = StructureStats.of(capTier, tierMask, side, capacity, rate, rateCap, inputCap, upgrades);
+        this.ownStats = StructureStats.of(capTier, tierMask, side, capacity, rate, rateCap, upgrades);
         // 池子上限跟着账目走。
         //
         // 这一行不能省：AE2 的父类构造时把内部上限置为默认的 10 000，而读档写能量走的是

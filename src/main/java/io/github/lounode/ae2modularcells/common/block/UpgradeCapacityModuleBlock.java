@@ -33,8 +33,9 @@ import io.github.lounode.ae2modularcells.common.block.entity.EnergyCellModuleBlo
 import io.github.lounode.ae2modularcells.common.block.entity.UpgradeCapacityModuleBlockEntity;
 
 /**
- * 升级容量模块：多方块里的「卡托」，外观暂时沿用空白模块（{@code unit} 贴图），连接策略也照空白模块那一套
- * （自己不带连接边框）；结构判定走 {@link StructurePart}，拼进立方体时算合法成员。
+ * 升级容量模块：多方块里的「卡托」。未成型时六面铺自己的橙色底图，成型后与其余结构件按连接收边，
+ * 并在共用底板上叠自己的橙色发光覆盖层（模型见 {@code client/render/UpgradeCapacityModuleBakedModel}）。
+ * 结构判定走 {@link StructurePart}，拼进立方体时算合法成员。
  *
  * <p>一个模块只提供一个升级槽，槽里真实存着一张升级卡（存在方块实体的库存里）。右键空手转交给相邻模块打开
  * 终端；手持升级卡右键把卡装进槽里（要求模块已经拼在成型结构里）。</p>

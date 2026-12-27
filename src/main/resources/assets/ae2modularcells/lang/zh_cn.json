@@ -7,7 +7,7 @@
   "block.ae2modularcells.energy_monitor": "储能监控器",
   "block.ae2modularcells.flow_monitor": "能量流量监控器",
   "item.ae2modularcells.super_capacity_card": "超容卡",
-  "item.ae2modularcells.advanced_super_capacity_card": "高级超容卡",
+  "item.ae2modularcells.advanced_super_capacity_card": "大型超容卡",
   "itemGroup.ae2modularcells": "AE2 模块化能量单元",
   "itemGroup.ae2modularcells.extensions": "AE2 模块化能量单元：外部注册",
   "gui.ae2modularcells.energy_module_terminal.title": "模块管理终端",
@@ -23,12 +23,9 @@
   "jade.ae2modularcells.not_formed": "未成型",
   "jade.ae2modularcells.formed": "已成型",
   "jade.ae2modularcells.module_size": "结构边长：%s",
-  "tooltip.ae2modularcells.base_capacity": "基础储能：%s AE",
-  "tooltip.ae2modularcells.base_input_rate_cap": "基础输入速率上限：%s AE/t",
+  "tooltip.ae2modularcells.base_capacity_label": "基础储能：",
   "tooltip.ae2modularcells.upgrade_capacity_module.1": "镶嵌在模块化能量单元结构中，提供 1 个升级卡槽",
   "tooltip.ae2modularcells.upgrade_capacity_module.2": "升级卡真实存放在模块内，随模块一起掉落",
-  "tooltip.ae2modularcells.super_capacity_card": "结构基础储能 ×1.0035（每张需 1 个储能模块配对，否则不生效）",
-  "tooltip.ae2modularcells.advanced_super_capacity_card": "结构基础储能 ×1.007（每张需 1 个储能模块配对，否则不生效）",
   "gui.ae2modularcells.display_mode.letters": "字母计数",
   "gui.ae2modularcells.display_mode.scientific": "科学计数",
   "gui.ae2modularcells.display_mode.engineering": "工程计数",
@@ -43,5 +40,5 @@
   "ae2modularcells.config.cells.coefficients": "公式系数",
   "ae2modularcells.config.cells.coefficients.description": "容量与速率公式里仍然开放的系数。改这里会让结构的输入速率跟着变。",
   "ae2modularcells.config.cells.coefficients.inputRatio": "输入比例 f_in",
-  "ae2modularcells.config.cells.coefficients.inputRatio.description": "结构输入上限 = 总速率 × f_in，再被各块输入上限之和夹住。"
+  "ae2modularcells.config.cells.coefficients.inputRatio.description": "结构输入速率 = 总速率 × f_in。"
 }

@@ -16,8 +16,6 @@ StartupEvents.registry('block', event => {
         .componentSlots(2)
         // 每块提供的速率上限 V_max（AE/t）；整段上限是逐块之和，所以越建越快
         .maxTransferRate(512000)
-        // 每块提供的输入速率上限 V_in_max（AE/t）；整段同样逐块求和
-        .maxInputRate(256000)
         // 等级名。不写会从方块名去掉 _energy_cell_module 推出来，这里显式写是为了
         // 让「存档位号 / 语言键 / 贴图文件名都按 industrial 走」这件事一眼可见。
         .tierId('industrial')

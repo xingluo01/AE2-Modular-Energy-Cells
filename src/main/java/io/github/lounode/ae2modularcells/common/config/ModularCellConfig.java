@@ -14,7 +14,7 @@ import io.github.lounode.ae2modularcells.common.ModularCellTiers;
  *
  * <p>旧的「存储组件清单（componentGains）」与容量 / 速率数量加成已随组件槽体系一起移除：容量现在由升级卡
  * 给出（{@link io.github.lounode.ae2modularcells.common.UpgradeCards} 里的常数，与旧组件常量一样不进配置），
- * 速率只按每块自己的基础速率求和。</p>
+ * 速率只按每块自己的基础速率求和；输入侧不再有逐块上限，只按总速率乘输入比例。</p>
  *
  * <p>配置由 MezzConfig 托管，schema 取<b>服务端归属</b>：值存在存档侧、由服务端下发给客户端，联机时两端
  * 用同一份数。配置项的显示名与说明走语言键

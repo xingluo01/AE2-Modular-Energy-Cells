@@ -34,7 +34,7 @@ import io.github.lounode.ae2modularcells.common.block.entity.EnergyCellModuleBlo
  * // 1) 注册等级。自己的 mod id 作命名空间；拿到的就是实例，不用建 DeferredRegister，
  * //    也不用挂到模组总线，落盘由本模组在等级注册表那一次 RegisterEvent 完成。
  * public static final EnergyCellTier MY_TIER = ModularCellsApi.registerTier(
- *         "yourmod", "my_tier", 400_000L, 2_000L, 2, 32_000L, 16_000L);
+ *         "yourmod", "my_tier", 400_000L, 2_000L, 2, 32_000L);
  *
  * // 2) 注册方块套装（方块 + 方块物品 + 方块实体类型）
  * public static final DeferredModuleBlockSet MY_SET = ModularCellsApi.registerEnergyCellModule(
@@ -336,8 +336,8 @@ public final class ModularCellsApi {
      * DeferredRegister, EnergyCellTier)}。参数含义见构造参数说明。</p>
      */
     public static EnergyCellTier registerTier(String namespace, String name, long capacity, long transferRate,
-            int componentSlots, long maxTransferRate, long maxInputRate) {
-        var tier = new EnergyCellTier(name, capacity, transferRate, componentSlots, maxTransferRate, maxInputRate);
+            int componentSlots, long maxTransferRate) {
+        var tier = new EnergyCellTier(name, capacity, transferRate, componentSlots, maxTransferRate);
         registerLateTier(ResourceLocation.fromNamespaceAndPath(namespace, name), tier);
         return tier;
     }

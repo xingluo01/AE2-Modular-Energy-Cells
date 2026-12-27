@@ -44,14 +44,14 @@ Java 侧一行注册等级，再一行注册方块：
 // 1) 注册等级（自己的 mod id 作命名空间）。拿到的就是实例——不用建 DeferredRegister，
 //    也不用挂到模组总线，落盘由本模组在等级注册表那一次 RegisterEvent 完成。
 public static final EnergyCellTier MY_TIER = ModularCellsApi.registerTier(
-        "yourmod", "my_tier", 400_000L, 2_000L, 2, 32_000L, 16_000L);
+        "yourmod", "my_tier", 400_000L, 2_000L, 2, 32_000L);
 
 // 2) 注册它配套的方块套装
 public static final DeferredModuleBlockSet MY_SET = ModularCellsApi.registerEnergyCellModule(
         BLOCKS, ITEMS, BLOCK_ENTITIES, MY_TIER);
 ```
 
-`registerTier` 的参数依次是命名空间、等级名、单模块基础容量（AE）、基础速率（AE/t）、组件槽位数、每块速率上限（AE/t）、每块输入上限（AE/t）。等级名要与后面方块名的推导对得上（默认方块名就是 `<等级名>_energy_cell_module`）。如果你的等级不走这条路而是自建 `DeferredRegister`，注册名必须与它里的路径一致，否则启动期报错。
+`registerTier` 的参数依次是命名空间、等级名、单模块基础容量（AE）、基础速率（AE/t）、组件槽位数、每块速率上限（AE/t）。等级名要与后面方块名的推导对得上（默认方块名就是 `<等级名>_energy_cell_module`）。如果你的等级不走这条路而是自建 `DeferredRegister`，注册名必须与它里的路径一致，否则启动期报错。
 
 `registerEnergyCellModule` 替你做三件事：三者同名注册、把方块实体类型回填给方块、把套装塞进全局清单。拿到的 `DeferredModuleBlockSet` 是三个句柄（`block()` / `item()` / `blockEntity()`），注册完成前 `get()` 会抛，要实例就走 `ModularCellsApi.allModuleBlockSets()`，或者先用 `isBound()` 问一句。
 
@@ -65,7 +65,7 @@ KubeJS 侧一步：
 StartupEvents.registry('block', event => {
     event.create('my_tier_energy_cell_module', 'ae2modularcells:module')
         .capacity(400000).transferRate(2000).componentSlots(2)
-        .maxTransferRate(32000).maxInputRate(16000)
+        .maxTransferRate(32000)
 })
 ```
 

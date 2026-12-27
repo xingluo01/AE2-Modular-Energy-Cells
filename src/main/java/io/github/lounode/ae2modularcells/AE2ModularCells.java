@@ -3,11 +3,13 @@ package io.github.lounode.ae2modularcells;
 import net.neoforged.bus.api.IEventBus;
 import net.neoforged.fml.ModContainer;
 import net.neoforged.fml.common.Mod;
+import net.neoforged.fml.event.lifecycle.FMLCommonSetupEvent;
 import net.neoforged.neoforge.common.NeoForge;
 import net.neoforged.neoforge.event.server.ServerStartedEvent;
 import net.neoforged.neoforge.event.tick.ServerTickEvent;
 
 import io.github.lounode.ae2modularcells.api.ModularCellsApi;
+import io.github.lounode.ae2modularcells.common.UpgradeHosts;
 import io.github.lounode.ae2modularcells.common.block.entity.EnergyCellModuleBlockEntity;
 import io.github.lounode.ae2modularcells.common.config.ModularCellConfig;
 
@@ -45,5 +47,7 @@ public final class AE2ModularCells {
         // 晚到的等级（目前由 KubeJS 那条路产出）：KubeJS 自己的落盘只认「当前正在注册的注册表」，而自建注册表
         // 晚于 vanilla 那些，所以脚本里 new 出来的等级得由本模组在它自己那一次 RegisterEvent 里补注册。
         modBus.addListener(ModularCellsApi::registerLateTiers);
+        // AE2 升级卡宿主：注册表填完后把所有模块方块登记为终端宿主，卡片自动 tooltip 才能列出「模块管理终端」。
+        modBus.addListener(FMLCommonSetupEvent.class, event -> event.enqueueWork(UpgradeHosts::register));
     }
 }

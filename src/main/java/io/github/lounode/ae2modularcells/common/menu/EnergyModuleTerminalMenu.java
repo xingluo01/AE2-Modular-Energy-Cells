@@ -1,63 +1,46 @@
 package io.github.lounode.ae2modularcells.common.menu;
 
-import java.util.ArrayList;
 import java.util.Arrays;
-import java.util.Comparator;
-import java.util.HashMap;
-import java.util.LinkedHashMap;
-import java.util.List;
-import java.util.Map;
 
 import org.jetbrains.annotations.Nullable;
 
-import net.minecraft.core.component.DataComponents;
-import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.entity.player.Player;
-import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.inventory.MenuType;
 import net.minecraft.world.inventory.Slot;
+import net.minecraft.world.level.ItemLike;
 
 import appeng.api.inventories.InternalInventory;
 import appeng.menu.AEBaseMenu;
-import appeng.menu.implementations.MenuTypeBuilder;
+import appeng.menu.SlotSemantics;
 import appeng.menu.guisync.GuiSync;
-import appeng.menu.SlotSemantic;
+import appeng.menu.implementations.MenuTypeBuilder;
 import appeng.menu.slot.AppEngSlot;
 
 import io.github.lounode.ae2modularcells.AE2ModularCells;
 import io.github.lounode.ae2modularcells.AEModularCellsRegistries;
-import io.github.lounode.ae2modularcells.common.EnergyCellTier;
 import io.github.lounode.ae2modularcells.common.ModularCellTiers;
 import io.github.lounode.ae2modularcells.common.UpgradeCards;
-import io.github.lounode.ae2modularcells.common.block.EnergyCellModuleBlock;
 import io.github.lounode.ae2modularcells.common.block.entity.EnergyCellModuleBlockEntity;
 import io.github.lounode.ae2modularcells.common.logic.StructureStats;
-import io.github.lounode.ae2modularcells.common.logic.TerminalRows;
 
 /**
- * 模块管理终端：右键任意一块模块打开，显示<b>它所在那一整段结构</b>里的模块。
+ * 模块管理终端：右键任意一块模块打开，显示<b>它所在那一整段结构</b>的账目与升级槽。
  *
- * <p>面板只有 4~12 条 18px 带，而结构最大 4096 块，所以窗口是滑动的。滑动粒度是<b>行</b>：行表按等级分组
- * （每档一条标题行 + 若干组件行），见 {@link TerminalRows}。窗口里最多
- * {@link EnergyModuleSlotSemantics#MAX_SLOT_COUNT} 个组件格与每条带一个等级图标格，滑动只改「窗口对准哪几行」，
- * 不动槽位坐标——AE2 的槽位坐标在 {@code init()} 期只解析一次，每帧改 {@code Slot.x/y} 会与可选槽的背景绘制
- * 错位（见 {@code docs/ARCHITECTURE.md} 指出的那条口径）。</p>
+ * <p>屏幕右侧固定 4 个 AE 标准升级槽（{@link SlotSemantics#UPGRADE}，由 AE2 的
+ * {@code UpgradesPanel} 绘制与定位）。槽位仍然是「四类升级卡各一个聚合桶」的视图：一种卡占一格，
+ * 格内显示件数；四类卡最多正好占满 4 格。每格能堆多少、整段结构总共能装多少张，都由结构里
+ * <b>升级容量模块的方块数</b>（{@link #upgradeModules}）封顶——1 块提供 1 张卡的物理容量。</p>
  *
- * <p><b>组件格是「档 × 组件类型」的聚合视图</b>：底层数据没有变（组件仍逐个存在各模块自己的 1/2/3 个槽里，
- * 容量仍逐块计），变的是玩家看到的样子——一档共用一行 12 格，一种组件占一格（同种可堆叠，格内显示件数），
- * 12 格占满就往下一行延伸，一档总共能装多少件仍由「该档模块数 × 该档每块槽位数」封顶。放入时不必挑是哪一块，
- * 本类自己把新组件摊到该档各模块的空槽上（与手持组件右键方块走的 {@code installComponent} 同一套优先序）。</p>
+ * <p>底层数据与旧版一致：每张卡真实存放在某个升级容量模块自己的槽里，终端只是把它们按卡种聚合出来。
+ * 放入时不必挑是哪一块，本类把新卡摊到各模块的空槽上；取出时按卡种从结构里逐个卸下。</p>
  *
- * <p>两侧的数据来源不同：服务端从方块实体现取（权威），客户端只有菜单同步过来的那份。所以两个槽位用的库存
+ * <p>两侧的数据来源不同：服务端从方块实体现取（权威），客户端只有菜单同步过来的那份。所以槽位用的库存
  * 在客户端各自留一份镜像——同步写进来的栈会落到镜像里，读出来的也是镜像；服务端一侧则直连方块实体。</p>
  */
 public class EnergyModuleTerminalMenu extends AEBaseMenu {
-
-    /** 客户端 → 服务端：把窗口滑到第几行。名字即协议，不许改。 */
-    private static final String ACTION_SET_ROW_OFFSET = "setRowOffset";
 
     public static final MenuType<EnergyModuleTerminalMenu> TYPE = MenuTypeBuilder
             .create(EnergyModuleTerminalMenu::new, EnergyCellModuleBlockEntity.class)
@@ -66,46 +49,34 @@ public class EnergyModuleTerminalMenu extends AEBaseMenu {
             .buildUnregistered(
                     ResourceLocation.fromNamespaceAndPath(AE2ModularCells.MOD_ID, "energy_module_terminal"));
 
-    private static final int SLOTS_PER_ROW = EnergyModuleSlotSemantics.SLOTS_PER_ROW;
-    private static final int MAX_ROWS = EnergyModuleSlotSemantics.MAX_ROWS;
-    private static final int MAX_SLOT_COUNT = EnergyModuleSlotSemantics.MAX_SLOT_COUNT;
+    /** 右侧升级槽数量：AE 标准升级栏为 4 格，也正好对应四类升级卡。 */
+    public static final int UPGRADE_SLOT_COUNT = 4;
 
-    /** 报给原版的单格件数上限：见 {@link EnergyModuleSlotSemantics#MAX_REPORTED_COUNT}。 */
-    private static final int MAX_REPORTED_COUNT = EnergyModuleSlotSemantics.MAX_REPORTED_COUNT;
-
-    /** 客户端 → 服务端：把窗口滑到第几行。名字即协议，不许改。 */
-    private static final String ACTION_SET_VISIBLE_ROWS = "setVisibleRows";
-    /** 客户端 → 服务端：选中哪个等级组（空串 = 取消选中）。 */
-    private static final String ACTION_SELECT_GROUP = "selectGroup";
+    /** 报给原版的单格件数上限：搬运量按它封顶，真实件数由屏幕画。 */
+    private static final int MAX_REPORTED_COUNT = 64;
 
     private final EnergyCellModuleBlockEntity host;
 
-    /** 当前窗口里每条带对应的行；空带是 {@code null}。组件槽的读路径、标题文字、选中高亮全靠它。 */
-    private final TerminalRows.Row[] bandRows = new TerminalRows.Row[MAX_ROWS];
-
     /**
-     * 结构里所有升级容量模块槽内已装升级卡的聚合：每种卡一个条目（代表栈 + 张数）。
-     *
-     * <p>随行表重建（见 {@link #fillWindow}），本拍内供组件槽的读路径反复使用。不能每次问都扫一遍结构：
-     * 144 个槽每拍都会被广播问到，而一段 16³ 的结构有 4096 块。</p>
+     * 四类已装升级卡的聚合桶：下标就是 {@link UpgradeCards.Kind#ordinal()}，空桶为 {@code null}。
+     * 每种卡一个桶，四类卡正好占满 4 个升级槽。
      */
-    private List<ComponentKind> upgradeKinds = List.of();
+    private final ComponentKind[] upgradeBuckets = new ComponentKind[UPGRADE_SLOT_COUNT];
 
-    /** 已装升级卡张数（与 {@link #upgradeKinds} 同拍刷新）。 */
-    private int upgradeUsed;
+    /** 已装升级卡总张数（与 {@link #upgradeBuckets} 同拍刷新），用于校验总容量与界面上的动态可用数量。 */
+    @GuiSync(79)
+    public int upgradeUsed;
 
     private final ModuleComponentInventory moduleComponents = new ModuleComponentInventory();
-    private final ModuleTitleInventory moduleTitles = new ModuleTitleInventory();
 
     /** 一种已装组件：代表栈（件数恒为 1，真实件数由屏幕画）+ 件数。 */
     private record ComponentKind(ItemStack stack, int count) {
     }
 
-    private int lastRefreshedOffset = Integer.MIN_VALUE;
     @Nullable
     private StructureStats lastRefreshedStats;
 
-    /** 等级短 id（{@code basic} / {@code dense} / {@code superdense}），客户端用 {@link EnergyCellTier#byId} 还原。 */
+    /** 等级短 id（{@code basic} / {@code dense} / {@code superdense}）。 */
     @GuiSync(60)
     public String tierId = "";
 
@@ -138,82 +109,14 @@ public class EnergyModuleTerminalMenu extends AEBaseMenu {
     @GuiSync(67)
     public long currentInputRate;
 
-    /** 窗口顶端对应的行号（一行 = 3 个模块）。 */
-    @GuiSync(68)
-    public int rowOffset;
-
-    /** 总行数（行表长度），滚动条用它算范围。 */
-    @GuiSync(69)
-    public int totalRows = 1;
-
     /**
-     * 窗口里每条带各自是什么，逗号分隔，一条一个标记：
-     *
-     * <pre>
-     * T:basic   标题行：这一档的短 id
-     * S:basic   组件行：它属于哪一档
-     * -         行表到头了，或超出当前可见条数（这一条带空着）
-     * </pre>
-     *
-     * <p>名字即协议：屏幕靠它决定每条带贴哪一张图、要不要写标题。状态跟着行表走，不改名字、不复用。</p>
-     */
-    /** 整段出现过哪几档模块（位掩码）；多于一位就是混拼，顶栏据此换文案。 */
-    @GuiSync(71)
-    public int tierMask;
-
-    /**
-     * 窗口里实际显示几条带（4~12）。
-     *
-     * <p>由客户端根据自己的「终端样式」档位与窗口高度算出来再报给服务端：条数决定服务端要填几行内容、
-     * 也决定滚动范围。服务端只做区间夹取，不信客户端给的任意值。</p>
-     */
-    @GuiSync(72)
-    public int visibleRows = EnergyModuleSlotSemantics.MIN_ROWS;
-
-    /**
-     * 被选中的等级组（短 id，空串 = 未选）。
-     *
-     * <p>存在服务端：它影响的是服务端的快速移动（只往选中的那一组里塞），不能由客户端单方面决定。
-     * 客户端点标题图标时只发意图，服务端校验「这一档确实在这段里出现过」后才认。</p>
-     */
-    @GuiSync(73)
-    public String selectedTier = "";
-
-    /**
-     * 结构快照：按 {@code host.moduleAt} 遍历序、每模块一个等级短 id，逗号分隔。
-     *
-     * <p>客户端拿它跑 {@code common/logic/TerminalRows.build}（纯函数，不碰世界）在本地得出整张行表——
-     * 分组、标题带、模块带的行数全在客户端算，不再由服务端下发「哪一条带是什么」的字符串。
-     * 上限是 16³=4096 个字符，且只在结构或账目变化时更新（不是每 tick）。</p>
-     */
-    @GuiSync(74)
-    public String structureSnapshot = "";
-
-    /**
-     * 每档已装的组件种类数，逗号分隔、按固定位号顺序（与 {@link ModularCellTiers#all()} 同序）。
-     *
-     * <p>客户端拿它——而不是从槽内容反推——就能排出整张行表。从槽反推会自相矛盾：格子摆在哪里由行表决定，
-     * 而行表又要先知道有几格。</p>
-     */
-    @GuiSync(75)
-    public String kindSnapshot = "";
-
-    /**
-     * 每档已装组件的<b>件数</b>（同种算多件），逗号分隔、与 {@link #kindSnapshot} 同序。
-     *
-     * <p>标题行要写「已装配 a / b」：a 是件数，不是种类数，所以不能从 {@link #kindSnapshot} 反推。</p>
-     */
-    @GuiSync(76)
-    public String assemblySnapshot = "";
-
-    /**
-     * 每个组件格已装的件数，逗号分隔（下标 = {@code 带 × 12 + 列}，与槽位线性下标同序）。
+     * 四个升级槽各自的已装件数，逗号分隔、下标与槽位线性下标同序。
      *
      * <p>屏幕用它画格内数字。原版只会把栈的数量画到 {@link #MAX_REPORTED_COUNT}，超过的得自己补上，否则玩家
      * 看到的装配量是错的。</p>
      */
     @GuiSync(77)
-    public String slotCountSnapshot = "";
+    public String slotCountSnapshot = "0,0,0,0";
 
     /** 结构里升级容量模块的方块数（1 块 = 1 个升级卡槽，也是能装的升级卡总张数上限）。 */
     @GuiSync(78)
@@ -223,21 +126,10 @@ public class EnergyModuleTerminalMenu extends AEBaseMenu {
         super(TYPE, id, playerInventory, host);
         this.host = host;
 
-        // 槽位按最大条数一次性建完（不够时由屏幕隐藏）：槽位坐标写死在样式文档里、运行期不改，
-        // 而「终端样式」只改「哪几条带在用」——所以不能按当前条数建槽，否则切档又要重建菜单。
-        for (int band = 0; band < MAX_ROWS; band++) {
-            for (int column = 0; column < SLOTS_PER_ROW; column++) {
-                addSlot(componentSlot(band, column), EnergyModuleSlotSemantics.componentSemantic(band));
-            }
-        }
-        for (int row = 0; row < MAX_ROWS; row++) {
-            addSlot(new AppEngSlot(moduleTitles, row), EnergyModuleSlotSemantics.TITLE_ICON[row]);
+        for (int index = 0; index < UPGRADE_SLOT_COUNT; index++) {
+            addSlot(componentSlot(index), SlotSemantics.UPGRADE);
         }
         createPlayerInventorySlots(playerInventory);
-
-        registerClientAction(ACTION_SET_ROW_OFFSET, Integer.class, this::setRowOffset);
-        registerClientAction(ACTION_SET_VISIBLE_ROWS, Integer.class, this::setVisibleRows);
-        registerClientAction(ACTION_SELECT_GROUP, String.class, this::selectGroup);
 
         if (isServerSide()) {
             syncFromHost();
@@ -245,50 +137,58 @@ public class EnergyModuleTerminalMenu extends AEBaseMenu {
     }
 
     /**
-     * 建一个组件槽。
+     * 终端在 AE2 升级卡登记表里的代表宿主：取当前模块物品（所有模块物品都已用同一个终端分组注册）。
+     * 升级栏悬停时用它查 {@code Upgrades.getTooltipLinesForMachine}，列出本终端兼容的四类升级卡。
+     */
+    @Nullable
+    public ItemLike upgradeHostItem() {
+        var set = AEModularCellsRegistries.moduleBlockSet(host.tier());
+        if (set != null) {
+            return set.item();
+        }
+        return AEModularCellsRegistries.moduleItem(ModularCellTiers.BASIC.get());
+    }
+
+    /**
+     * 建一个升级卡槽。
      *
      * <p>关掉原版那份数量（{@code setHideAmount}）：这一格的栈数量只是「报给原版的上限」，给左键取整格、右键
-     * 取一半这些搬运量用（见 {@link EnergyModuleSlotSemantics#MAX_REPORTED_COUNT}），而真实件数由屏幕画。
-     * 两处都画的结果是两个数字叠在同一个角落（原版装饰渲染与屏幕用的是同一个坐标），超过一叠的格子看上去
-     * 就是一团糊；关掉原版那份之后数字只有一个出处。</p>
+     * 取一半这些搬运量用（见 {@link #MAX_REPORTED_COUNT}），而真实件数由屏幕画。两处都画的结果是两个数字叠在
+     * 同一个角落，超过一叠的格子看上去就是一团糊；关掉原版那份之后数字只有一个出处。</p>
      *
      * <p>作用机制在 AE2 侧：它用 {@code AbstractContainerScreenMixin} 把原版 {@code renderSlot} 里的栈换成
      * {@code AppEngSlot#getDisplayStack()}，只对 {@code AppEngSlot} 生效——所以这个开关必须在槽上，而不是在
      * 取数时。</p>
      */
-    private AppEngSlot componentSlot(int band, int column) {
-        return new ComponentBucketSlot(band * SLOTS_PER_ROW + column);
+    private AppEngSlot componentSlot(int index) {
+        return new ComponentBucketSlot(index);
     }
 
     /**
-     * 组件桶的槽：一格 = 一种组件的一个桶，而不是一个物品栈。
+     * 升级卡桶的槽：一格 = 一种升级卡的一个桶，而不是一个物品栈。
      *
      * <p><b>为何必须自己建槽类</b>：原版那套「读这一格 → 算能放多少 → 写回这一格」的搬运模型假定格子背后是
-     * 一个物品栈，而桶的底料是「该档各模块的真实槽」（件数可能远超一叠，也可能散在几十块模块上）。
+     * 一个物品栈，而桶的底料是「各升级容量模块的真实槽」（件数可能远超一叠，也可能散在十几块模块上）。
      * AE2 的 shift 点击走的是 {@code AEBaseMenu#quickMoveToOtherSlots} → {@code Slot#safeInsert}，而
      * {@code AppEngSlot} 没有覆写 {@code safeInsert}：它默认的实现会拿 {@code getMaxStackSize(stack)} 去夹那
-     * 个封顶到 {@value EnergyModuleSlotSemantics#MAX_REPORTED_COUNT} 的代表栈，最后经
-     * {@code setByPlayer → set → setItemDirect} 写回——而 {@code setItemDirect} 在服务端是空实现（桶没有可整体
-     * 替换的底料）。结果是物品被从手上扣掉、却哪儿都没进去：玩家看到的是「组件从背包消失了，GUI 里也没多出
-     * 来」。</p>
+     * 个封顶到 {@value #MAX_REPORTED_COUNT} 的代表栈，最后经 {@code setByPlayer → set → setItemDirect}
+     * 写回——而 {@code setItemDirect} 在服务端是空实现（桶没有可整体替换的底料）。结果是物品被从手上扣掉、
+     * 却哪儿都没进去：玩家看到的是「卡从背包消失了，GUI 里也没多出来」。</p>
      *
-     * <p>所以这里把 {@code safeInsert} 接到聚合库存自己的 {@code insertItem} 上——它按「该档真实剩余名额」算能
-     * 放多少、并把组件摊到各模块的空槽（见 {@code installInto}）。</p>
+     * <p>所以这里把 {@code safeInsert} 接到聚合库存自己的 {@code insertItem} 上——它按「结构里真实剩余名额」
+     * 算能放多少、并把卡摊到各模块的空槽（见 {@code installInto}）。</p>
      *
      * <p><b>但 {@code safeInsert} 只覆盖「往空位放」这一条</b>：原版的左键交换（光标非空、格非空、
      * {@code mayPlace} 为真、且两者不同种时，它会 {@code setCarried(slot.getItem())} 再把光标那件
      * {@code setByPlayer(...)} 回来）和数字键交换走的是「整体读、整体写」假设——而本格报出的 {@code getItem()}
-     * 是<b>派生</b>代表栈（件数还封顶到 {@value EnergyModuleSlotSemantics#MAX_REPORTED_COUNT}），{@code set()} 只做
-     * 底料的差量对账，两半不对称。于是交换的一半（代表栈交到光标）真的发生、另一半（手里的组件写回来）被
-     * 「不同种不动」的守卫丢掉：<b>复刻一份格里的组件，同时吞掉手上那件</b>。这条复制链在 {@code mayPlace} 里
-     * 从源头断掉，见该方法的说明。</p>
+     * 是<b>派生</b>代表栈（件数还封顶到 {@value #MAX_REPORTED_COUNT}），{@code set()} 只做底料的差量对账，
+     * 两半不对称。于是交换的一半（代表栈交到光标）真的发生、另一半（手里的卡写回来）被「不同种不动」的守卫
+     * 丢掉：<b>复刻一份格里的卡，同时吞掉手上那件</b>。这条复制链在 {@code mayPlace} 里从源头断掉，见该方法的
+     * 说明。</p>
      */
     private final class ComponentBucketSlot extends AppEngSlot {
 
-        /**
-         * 这一格在聚合库存里的下标。不复用 {@code AppEngSlot} 的字段：那是它的私有不变量，换个版本就可能换个
-         * 名字或可见性，而这里只依赖「建槽时给了哪一格」。
-         */
+        /** 这一格在聚合库存里的下标（也就是卡种枚举序）。 */
         private final int bucketIndex;
 
         private ComponentBucketSlot(int bucketIndex) {
@@ -299,13 +199,13 @@ public class EnergyModuleTerminalMenu extends AEBaseMenu {
         }
 
         /**
-         * 只有空桶格，或「和格里同一种」的组件，才允许原版走放置路径。
+         * 只有空桶格，或「和格里同一种」的卡，才允许原版走放置路径。
          *
-         * <p><b>为什么必须卡在这里</b>：{@code AbstractContainerMenu#doClick} 在「光标非空 + 格非空 + 可放 + 不同种
-         * + 件数不超过格上限」时的写法是 {@code setCarried(slot.getItem())} 然后 {@code slot.setByPlayer(光标那件)}。
-         * 对普通槽这是一次交换（读出来的那件正是被移出的），对本格却是「派生的代表栈交出去、底料没动」，而写回
-         * 那一半在 {@code set} 里被当成「另一种组件，不动」丢掉——净效果是复制格里的组件并吞掉手上的组件。
-         * {@code ClickType.SWAP}（数字键）的非空分支同样是这一对调用。</p>
+         * <p><b>为什么必须卡在这里</b>：{@code AbstractContainerMenu#doClick} 在「光标非空 + 格非空 + 可放 +
+         * 不同种 + 件数不超过格上限」时的写法是 {@code setCarried(slot.getItem())} 然后
+         * {@code slot.setByPlayer(光标那件)}。对普通槽这是一次交换（读出来的那件正是被移出的），对本格却是「派生
+         * 的代表栈交出去、底料没动」，而写回那一半在 {@code set} 里被当成「另一种卡，不动」丢掉——净效果是复制
+         * 格里的卡并吞掉手上的卡。{@code ClickType.SWAP}（数字键）的非空分支同样是这一对调用。</p>
          *
          * <p>所以不同种直接在 {@code mayPlace} 否掉：原版随后只会落到「同种 → {@code safeInsert}」或什么都不做，
          * 交换路径根本进不去。空桶格仍可放（那一条走 {@code safeInsert}，底料按真实名额插入）。</p>
@@ -319,6 +219,17 @@ public class EnergyModuleTerminalMenu extends AEBaseMenu {
             return current.isEmpty() || UpgradeCards.isSameKind(current, stack);
         }
 
+        /**
+         * 空桶也要允许点击：原版在 {@code AbstractContainerScreen#slotClicked} 先问 {@code mayPickup}，
+         * 而 {@link AppEngSlot} 默认要求「能抽出至少一件」——空槽抽出为空，于是永远点不进去。
+         * AE2 自己的升级槽（{@code RestrictedInputSlot}）用可编辑标记绕开了这条；桶槽同样放开抽取闸门，
+         * 真正的可放校验仍由 {@link #mayPlace} 负责。
+         */
+        @Override
+        public boolean mayPickup(net.minecraft.world.entity.player.Player player) {
+            return isSlotEnabled();
+        }
+
         @Override
         public ItemStack safeInsert(ItemStack stack) {
             return safeInsert(stack, stack.getCount());
@@ -329,9 +240,6 @@ public class EnergyModuleTerminalMenu extends AEBaseMenu {
          *
          * <p>返回值是「没能放进去的那部分」（原版契约），调用方拿它决定还多少给玩家。所以这里绝不能像默认实现
          * 那样「先按手上扣、再把容器写丢弃」——那就是物品凭空消失。</p>
-         *
-         * <p>源槽自己会不会成为目的地，不在这里管：那条由 {@code quickMoveSource} 在筛选阶段就排除了，比在这里
-         * 启发式地猜「入参是不是本格报出的那份」可靠得多（后者在玩家侧先吸走一截后就会失效）。</p>
          */
         @Override
         public ItemStack safeInsert(ItemStack stack, int amount) {
@@ -355,7 +263,7 @@ public class EnergyModuleTerminalMenu extends AEBaseMenu {
          * 而它们眼里的这一格就是 {@code getStackInSlot} 报出去的那个<b>封顶值</b>——所以差值也在同一个域里算，
          * 得到的就是该动多少件底料。</p>
          *
-         * <p><b>为何不能忽略写入</b>：从桶 shift 点击时，物品进的是玩家槽（那是原版槽、真的放下了），而桶这一
+         * <p><b>为何不能忽略写入</b>：从桶 shift 点击时，卡进的是玩家槽（那是原版槽、真的放下了），而桶这一
          * 侧唯一的扣量钩子就是这次回写——忽略它等于凭空复制。三种情形都对得上：整批搬走（写成空 ⇒ 差值 = 减去
          * 封顶值）、只搬走一部分（写成剩下那几件 ⇒ 差值 = 搬走的量）、整格原样写回（差值 = 0）。</p>
          */
@@ -373,8 +281,8 @@ public class EnergyModuleTerminalMenu extends AEBaseMenu {
             int currentCount = current == null ? 0 : Math.min(current.count(), MAX_REPORTED_COUNT);
             int desired = stack.isEmpty() ? 0 : stack.getCount();
             if (!stack.isEmpty() && current != null && !UpgradeCards.isSameKind(current.stack(), stack)) {
-                // 原版不会把另一种组件写进同一格（同种的叠放、空的另放），真遇到了只当「不动」：
-                // 照差值硬塞会把两种组件搅进同一格，而这一格只能是一种组件的桶。
+                // 原版不会把另一种卡写进同一格（同种的叠放、空的另放），真遇到了只当「不动」：
+                // 照差值硬塞会把两种卡搅进同一格，而这一格只能是一种卡的桶。
                 setChanged();
                 return;
             }
@@ -382,8 +290,8 @@ public class EnergyModuleTerminalMenu extends AEBaseMenu {
             if (delta < 0) {
                 moduleComponents.removeKind(this.bucketIndex, -delta);
             } else if (delta > 0) {
-                // 原版的放格/拖拽若走 set 而不走 safeInsert，这一支就是常态（放一件就 +1）。装得下多少算多少，
-                // 装不下的退回玩家——宁可退回，也不要静默丢件。客户端不该走到这里（它会造出幽灵掉落物）。
+                // 原版的放格/拖拽若走 set 而不走 safeInsert，这一支就是常态（放一张就 +1）。装得下多少算多少，
+                // 装不下的退回玩家——宁可退回，也不要静默丢件。
                 var leftOver = moduleComponents.insertItem(this.bucketIndex, stack.copyWithCount(delta), false);
                 var player = getMenu().getPlayer();
                 if (!leftOver.isEmpty() && !player.level().isClientSide()) {
@@ -397,7 +305,7 @@ public class EnergyModuleTerminalMenu extends AEBaseMenu {
         }
     }
 
-    /** 供屏幕显示状态用；组件槽见 {@link #moduleComponents()}，标题行图标见 {@link #moduleTitles()}。 */
+    /** 供屏幕显示状态用。 */
     public EnergyCellModuleBlockEntity host() {
         return this.host;
     }
@@ -406,110 +314,16 @@ public class EnergyModuleTerminalMenu extends AEBaseMenu {
         return this.moduleComponents;
     }
 
-    /** 标题行的等级图标槽用的库存（只读展示，见 {@link ModuleTitleInventory}）。 */
-    public InternalInventory moduleTitles() {
-        return this.moduleTitles;
-    }
-
-    /**
-     * 窗口滑动。客户端只发意图，真正的夹取在服务端做——两侧各滚各的就会出现「屏幕滑了、槽位没动」。
-     */
-    public void setRowOffset(int row) {
-        if (!isServerSide()) {
-            sendClientAction(ACTION_SET_ROW_OFFSET, row);
-            return;
-        }
-        int clamped = Math.max(0, Math.min(row, Math.max(0, this.totalRows - 1)));
-        if (clamped == this.rowOffset) {
-            return;
-        }
-        this.rowOffset = clamped;
-        if (!this.host.isCoreChunkLoaded()) {
-            // 核心区块未加载：先把意图记下，等它回来再同步（现在去同步就是去碰未加载的区块）。
-            return;
-        }
-        // 立刻按新窗口重算，别让玩家等下一拍才看到内容。
-        syncFromHost();
-    }
-
-    /**
-     * 客户端报「这一屏显示几条带」。服务端只夹区间，并在条数真变了时重填窗口。
-     *
-     * <p>条数在客户端是靠「终端样式 + 窗口高度」算出来的，服务端算不出同一个值（它不知道玩家窗口多大），
-     * 所以只能由客户端报——但报上来之后仍由服务端夹到 [MIN, MAX]，免得一个改过的客户端让服务端去填
-     * 12 行以外的内容或把槽位对错。</p>
-     */
-    public void setVisibleRows(int rows) {
-        if (!isServerSide()) {
-            sendClientAction(ACTION_SET_VISIBLE_ROWS, rows);
-            return;
-        }
-        int clamped = Math.max(EnergyModuleSlotSemantics.MIN_ROWS,
-                Math.min(rows, EnergyModuleSlotSemantics.MAX_ROWS));
-        if (clamped == this.visibleRows) {
-            return;
-        }
-        this.visibleRows = clamped;
-        this.rowOffset = Math.max(0, Math.min(this.rowOffset, Math.max(0, this.totalRows - 1)));
-        // 条数变了，但去抖条件只看 rowOffset 与账目快照，看不出这次变化——不显式作废，syncFromHost 会跳过
-        // fillWindow，新露出的那几条带就只有底图没内容（同时客户端按 bandMark 把它们的槽隐藏，表现为「多出来
-        // 的行是空格子、还装不进东西」）。置空快照 = 按本类首拍的老惯例，强制下一次 syncFromHost 真填一次。
-        this.lastRefreshedStats = null;
-        if (!this.host.isCoreChunkLoaded()) {
-            // 同上：条数先记下，核心区块回来后再重填窗口。
-            return;
-        }
-        syncFromHost();
-    }
-
-    /**
-     * 选中 / 取消选中一个等级组。
-     *
-     * <p>客户端只发意图（右击标题行的等级图标）；服务端校验「这一档确实在这段结构里出现过」之后才认。
-     * 空串表示取消选中。选中状态影响快速移动的目标筛选，见 {@link #isValidQuickMoveDestination}。</p>
-     */
-    public void selectGroup(String tierId) {
-        if (!isServerSide()) {
-            sendClientAction(ACTION_SELECT_GROUP, tierId == null ? "" : tierId);
-            return;
-        }
-        String wanted = tierId == null ? "" : tierId;
-        if (!wanted.isEmpty()) {
-            if ("upgrade".equals(wanted)) {
-                if (this.host.stats().upgradeModules() <= 0) {
-                    return;
-                }
-            } else {
-                var tier = ModularCellTiers.byId(wanted);
-                if (tier == null || (this.tierMask & StructureStats.tierBit(tier)) == 0) {
-                    // 没这一档就不认；这也顺手挡住了「客户端乱报一个 id」的情形。
-                    return;
-                }
-            }
-        }
-        this.selectedTier = this.selectedTier.equals(wanted) ? "" : wanted;
-    }
-
     /**
      * 正在被搬运的那个槽（{@link #quickMoveStack} 期间有效，其余时候为 {@code null}）。
      *
-     * <p>AE2 挑搬运目的地时<b>不排除源槽</b>，而源桶恰好是可放的（该档还有名额）。玩家背包收不下时，兜底就会
-     * 轮到源槽自己——对桶而言那是实打实的错账：它先把这一格报出的数量插回底料，上层再拿「剩下的」回写这一格
-     * （见 {@code ComponentBucketSlot#set}），同一批件数会被扣两遍。把栈搬进它自己本来就无意义，所以显式禁掉。</p>
-     *
-     * <p><b>实际上这条是冗余的</b>：上游的 {@code AEBaseMenu#isValidQuickMoveDestination} 里已有
-     * {@code isPlayerSideSlot(candidateSlot) != fromPlayerSide}，同侧槽本来就进不了目标集合，而组件槽都是非玩家侧
-     * （{@code EnergyModuleSlotSemantics} 注册时给的 {@code false}）——所以源桶从来不会被选中。留着它是因为这个
-     * 结论依赖上游那一行；哪天那一行放宽了，这里不至于跟着错帐。</p>
+     * <p>AE2 挑搬运目的地时不排除源槽，而源桶恰好是可放的（结构里还有名额）。玩家背包收不下时兜底就会轮到
+     * 源槽自己——对桶而言那是实打实的错账。把栈搬进它自己本来就无意义，所以显式禁掉。</p>
      */
     @Nullable
     private Slot quickMoveSource;
 
-    /**
-     * 搬运的主入口：借它把「被点的槽」记下来，供 {@link #isValidQuickMoveDestination} 排除。
-     *
-     * <p>其余行为（叠放、空位优先、剩余量回写）仍留在上游那一份里，不重写。</p>
-     */
+    /** 搬运主入口：借它把「被点的槽」记下来，供 {@link #isValidQuickMoveDestination} 排除。 */
     @Override
     public ItemStack quickMoveStack(Player player, int index) {
         var previous = this.quickMoveSource;
@@ -517,61 +331,19 @@ public class EnergyModuleTerminalMenu extends AEBaseMenu {
         try {
             return super.quickMoveStack(player, index);
         } finally {
-            // 搬运动里可能嵌套调用（上游就是循环调），所以按栈恢复而不是清空。
+            // 搬运过程里可能嵌套调用（上游就是循环调），所以按栈恢复而不是清空。
             this.quickMoveSource = previous;
         }
     }
 
-    /**
-     * 快速移动的目标筛选。
-     *
-     * <p>选中了某个等级组时，组件只会被塞进<b>那一组的模块槽</b>里——一个 4096 块的段里想给某一档换组件，
-     * 靠它在滚来滚去的列表里点很累；选中之后 shift+左键就只往那一组落。没选中时不加任何限制。</p>
-     *
-     * <p>实现方式是覆盖 AE2 的目标筛选钩子（{@code AEBaseMenu#quickMoveToOtherSlots} 就是拿它收集目标的），
-     * 而不是自己重写一遍 {@code quickMoveStack}：叠放、空位优先、剩余量回写这些行为都留在上游那一份里。</p>
-     */
+    /** 快速移动的目标筛选：源槽不当自己的目的地，其余行为交给 AE2。 */
     @Override
     protected boolean isValidQuickMoveDestination(Slot candidateSlot, ItemStack stackToMove,
             boolean fromPlayerSide) {
         if (candidateSlot == this.quickMoveSource) {
-            // 源槽不当自己的目的地（理由见 quickMoveSource；上游本来也排除同侧槽，这里是显式兜底）。
             return false;
         }
-        if (!super.isValidQuickMoveDestination(candidateSlot, stackToMove, fromPlayerSide)) {
-            return false;
-        }
-        if (this.selectedTier.isEmpty()) {
-            return true;
-        }
-        var semantic = getSlotSemantic(candidateSlot);
-        if (semantic == null) {
-            return true;
-        }
-        int band = bandOfSemantic(semantic);
-        if (band < 0) {
-            // 不是组件槽（例如玩家背包、标题行的图标槽）：不归这条规则管。
-            return true;
-        }
-        var row = this.bandRows[band];
-        if (row == null) {
-            return false;
-        }
-        if (row.isUpgradeGroup()) {
-            return "upgrade".equals(this.selectedTier);
-        }
-        var tier = row.tier();
-        return tier != null && tier.id().equals(this.selectedTier);
-    }
-
-    /** 这个语义在第几条带上；不是本屏的组件槽给 -1。 */
-    private static int bandOfSemantic(SlotSemantic semantic) {
-        for (int band = 0; band < MAX_ROWS; band++) {
-            if (semantic == EnergyModuleSlotSemantics.componentSemantic(band)) {
-                return band;
-            }
-        }
-        return -1;
+        return super.isValidQuickMoveDestination(candidateSlot, stackToMove, fromPlayerSide);
     }
 
     @Override
@@ -580,13 +352,11 @@ public class EnergyModuleTerminalMenu extends AEBaseMenu {
             if (!this.host.isCoreChunkLoaded()) {
                 // 核心所在区块被卸（玩家走远）：这一拍不碰它——尤其是不能让它走下面的「结构没了」分支，
                 // 那会把玩家的屏关掉（区块没加载 ≠ 结构被拆）。关屏留给真正拆掉核心那条路径。
-                // 注意这一判断必须在 isFormed() 之前：isFormed() 自己就要问核心。
                 super.broadcastChanges();
                 return;
             }
             if (!this.host.isFormed()) {
-                // 结构没了就把玩家退出去（需求 3.2）：屏幕留着只会显示一份不成立的账目。
-                // 主动关屏走 AE2 自己的写法（getPlayer().closeContainer()），不自己发关屏包。
+                // 结构没了就把玩家退出去：屏幕留着只会显示一份不成立的账目。
                 if (getPlayer().containerMenu == this) {
                     getPlayer().closeContainer();
                 }
@@ -597,11 +367,10 @@ public class EnergyModuleTerminalMenu extends AEBaseMenu {
         super.broadcastChanges();
     }
 
-    /** 服务端每一拍把结构账目与窗口对齐一次。 */
+    /** 服务端每一拍把结构账目与升级卡聚合对齐一次。 */
     private void syncFromHost() {
         var stats = this.host.stats();
         this.tierId = stats.tier().id();
-        this.tierMask = stats.tierMask();
         this.structureSide = stats.side();
         this.totalModules = stats.moduleCount();
         this.totalCapacity = stats.totalCapacity();
@@ -611,140 +380,56 @@ public class EnergyModuleTerminalMenu extends AEBaseMenu {
         this.currentEnergy = this.host.storedEnergy();
         // 与监控器同源：近 1 秒均值（不是本 tick 峰值 + 线性衰减的那个口径）。
         this.currentInputRate = this.host.averageInputRate();
+        this.upgradeModules = stats.upgradeModules();
 
-        var rows = this.host.rows();
-        this.totalRows = Math.max(1, rows.size());
-        this.rowOffset = Math.max(0, Math.min(this.rowOffset, Math.max(0, this.totalRows - 1)));
-
-        // 行表依赖内容（一行 12 格，一档装几种组件就要几行），而 StructureStats 已经把各块的组件增益算进
-        // 账目，组件一变它就变——所以这份失效判断仍然够用，不必另加一条「组件内容」的比对。
-        if (this.rowOffset != this.lastRefreshedOffset || !stats.equals(this.lastRefreshedStats)) {
-            fillWindow(rows);
-            this.lastRefreshedOffset = this.rowOffset;
+        // 升级容量模块数变化时卡也可能跟着掉/多出来，所以 stats 一变就重扫一次聚合桶。
+        if (!stats.equals(this.lastRefreshedStats)) {
+            refreshUpgradeBuckets();
             this.lastRefreshedStats = stats;
         }
     }
 
     /**
-     * 按窗口顶端把 {@link #visibleRows} 条带填上：行表里该条带是哪一行，以及它属于哪一档。
+     * 扫一遍结构里的升级容量模块，按卡种聚合出 4 个桶与件数快照。
      *
-     * <p>同时把 {@link #kindsByTier} 重建一次——组件槽的读路径（144 个格）全靠它，不能每次问都扫一遍结构。
-     * 然后把行号与种类数快照拼出来给客户端排行表。</p>
+     * <p>聚合键按 {@link UpgradeCards.Kind}：四类卡各占固定一格（能源卡 / 大型能源卡 / 超容卡 / 大型超容卡），
+     * 因此槽位显示位置稳定，不会因为放入顺序不同而乱跳。</p>
      */
-    private void fillWindow(List<TerminalRows.Row> rows) {
-        var layout = new StringBuilder();
-        for (int band = 0; band < MAX_ROWS; band++) {
-            if (band > 0) {
-                layout.append(',');
-            }
-            int rowIndex = this.rowOffset + band;
-            var row = rowIndex >= 0 && rowIndex < rows.size() ? rows.get(rowIndex) : null;
-            // 超出可见条数的带不填内容：屏幕上根本不显示这几行，填进去的东西照样能被快速移动选中。
-            this.bandRows[band] = band < this.visibleRows ? row : null;
-            var effective = this.bandRows[band];
-            if (effective == null) {
-                layout.append('-');
-            } else {
-                // 第一段是「标题还是槽位」（T/S），第二段是组名：储能模块档位短 id，或升级容量模块组的 upgrade。
-                layout.append(effective.title() ? "T:" : "S:")
-                        .append(effective.isUpgradeGroup() ? "upgrade" : effective.tier().id());
-            }
-        }
-        // 升级卡聚合覆盖整段结构（不分档：升级容量模块与储能模块档位无关）。
-        this.upgradeModules = this.host.stats().upgradeModules();
-        this.upgradeKinds = aggregateUpgradeKinds();
-        this.upgradeUsed = installedCardCount();
-        this.moduleTitles.refresh(this.bandRows);
-        this.structureSnapshot = buildStructureSnapshot();
-        // 客户端按这两份快照排行表（已装卡种类数）与写标题（已装张数 / 升级模块数）。
-        this.kindSnapshot = String.valueOf(this.upgradeKinds.size());
-        this.assemblySnapshot = String.valueOf(this.upgradeUsed);
-        this.slotCountSnapshot = buildSlotCountSnapshot();
-    }
-
-    /** 已装升级卡张数（四类张数之和）。 */
-    private int installedCardCount() {
-        int used = 0;
-        for (var kind : this.upgradeKinds) {
-            used += kind.count();
-        }
-        return used;
-    }
-
-    /**
-     * 结构里所有升级容量模块槽内的升级卡聚合：每种一个条目（代表栈 + 张数）。
-     *
-     * <p>分组键是「物品 + 数据组件」（{@link UpgradeCards#isSameKind}），与行表计数、取件匹配同一口径。
-     * 顺序按卡的种类枚举序（能源卡 → 高级能源卡 → 超容卡 → 高级超容卡），同种再按物品注册名，保证格子位置稳定。</p>
-     */
-    private List<ComponentKind> aggregateUpgradeKinds() {
-        var indexesByItem = new LinkedHashMap<Item, List<Integer>>();
-        var representatives = new ArrayList<ItemStack>();
-        var counts = new ArrayList<Integer>();
+    private void refreshUpgradeBuckets() {
+        var representatives = new ItemStack[UPGRADE_SLOT_COUNT];
+        var counts = new int[UPGRADE_SLOT_COUNT];
         for (var module : this.host.structureUpgradeModules()) {
             var stack = module.card();
             if (stack.isEmpty()) {
                 continue;
             }
-            var candidates = indexesByItem.computeIfAbsent(stack.getItem(), item -> new ArrayList<>());
-            int found = -1;
-            for (int index : candidates) {
-                if (UpgradeCards.isSameKind(representatives.get(index), stack)) {
-                    found = index;
-                    break;
-                }
+            var kind = UpgradeCards.kindOf(stack);
+            if (kind == null) {
+                continue;
             }
-            if (found < 0) {
-                candidates.add(representatives.size());
-                representatives.add(stack.copyWithCount(1));
-                counts.add(1);
-            } else {
-                counts.set(found, counts.get(found) + 1);
+            int index = kind.ordinal();
+            if (index < 0 || index >= UPGRADE_SLOT_COUNT) {
+                continue;
             }
+            if (counts[index] == 0) {
+                representatives[index] = stack.copyWithCount(1);
+            }
+            counts[index]++;
         }
-        var list = new ArrayList<ComponentKind>(representatives.size());
-        for (int index = 0; index < representatives.size(); index++) {
-            list.add(new ComponentKind(representatives.get(index), counts.get(index)));
-        }
-        list.sort(Comparator
-                .comparingInt((ComponentKind kind) -> {
-                    var cardKind = UpgradeCards.kindOf(kind.stack());
-                    return cardKind == null ? Integer.MAX_VALUE : cardKind.ordinal();
-                })
-                .thenComparing(kind -> kind.stack().getItem().toString()));
-        return list;
-    }
-
-    /**
-     * 每个升级卡格的件数，按下标顺序拼（{@code 带 × 12 + 列}）。屏幕画格内数字用。
-     */
-    private String buildSlotCountSnapshot() {
         var snapshot = new StringBuilder();
-        for (int band = 0; band < MAX_ROWS; band++) {
-            var row = this.bandRows[band];
-            var kinds = row == null || row.title() || !row.isUpgradeGroup() ? null : this.upgradeKinds;
-            for (int column = 0; column < SLOTS_PER_ROW; column++) {
-                if (band > 0 || column > 0) {
-                    snapshot.append(',');
-                }
-                int count = 0;
-                if (kinds != null) {
-                    int index = row.firstKind() + column;
-                    if (index >= 0 && index < kinds.size()) {
-                        count = kinds.get(index).count();
-                    }
-                }
-                snapshot.append(count);
+        int used = 0;
+        for (int index = 0; index < UPGRADE_SLOT_COUNT; index++) {
+            this.upgradeBuckets[index] = counts[index] > 0
+                    ? new ComponentKind(representatives[index], counts[index])
+                    : null;
+            used += counts[index];
+            if (index > 0) {
+                snapshot.append(',');
             }
+            snapshot.append(counts[index]);
         }
-        return snapshot.toString();
-    }
-
-    /** 第 {@code band} 条带属于哪一档储能模块；升级组或空带给 {@code null}。 */
-    @Nullable
-    private EnergyCellTier bandTierAt(int band) {
-        var row = band >= 0 && band < MAX_ROWS ? this.bandRows[band] : null;
-        return row == null ? null : row.tier();
+        this.upgradeUsed = used;
+        this.slotCountSnapshot = snapshot.toString();
     }
 
     /**
@@ -768,8 +453,8 @@ public class EnergyModuleTerminalMenu extends AEBaseMenu {
     /**
      * 从升级容量模块里取出若干个「和 {@code prototype} 同一种」的卡（按结构顺序取，取完为止）。
      *
-     * <p>匹配先用 {@link UpgradeCards#isSameKind}（物品 + 数据组件），不够再按同物品兜底——与旧的聚合槽
-     * 同一套防复制口径：聚合缓存与真实底料在极短窗口内可能不同步，宁可少报也不要凭空多出一张卡。</p>
+     * <p>匹配先用 {@link UpgradeCards#isSameKind}（物品 + 数据组件），不够再按同物品兜底——与聚合桶同一套
+     * 防复制口径：聚合缓存与真实底料在极短窗口内可能不同步，宁可少报也不要凭空多出一张卡。</p>
      */
     private int uninstallFrom(ItemStack prototype, int count) {
         int removed = uninstallMatching(prototype, count, true);
@@ -798,43 +483,19 @@ public class EnergyModuleTerminalMenu extends AEBaseMenu {
         }
         return removed;
     }
-    /**
-     * 按遍历序拼结构快照（见 {@link #structureSnapshot}）。
-     *
-     * <p>这里用 {@code totalModules}（边长³）而不是窗口内容：快照描述的是**整段结构**，与当前窗口落在哪儿无关——
-     * 客户端本地排完行表之后再按窗口取显示用的那几条带。</p>
-     */
-    private String buildStructureSnapshot() {
-        var tiers = this.host.moduleTiersInOrder();
-        // **一模块一字符**：等级在枚举里的序号（a + ordinal），拿不到等级的给 ?。
-        //
-        // 长度是硬约束，不是省流量：@GuiSync 的字符串字段走 FriendlyByteBuf.writeUtf，上限 32767 字符，
-        // 而 16³ 结构有 4096 块。早期版本写的是 tier.id()（"basic," / "advanced," 这类），一条 11 字符左右，
-        // 4096 块拼出 45 055 字符 ⇒ 服务端发同步包时抛 EncoderException: String too big，
-        // GUI 直接打不开（客户端随后断线，看起来像「打开 GUI 保存就崩」）。
-        // 一字符制下上界 = 4096 字符，离上限有 8 倍余量。
-        var snapshot = new StringBuilder(tiers.length);
-        for (var tier : tiers) {
-            // 一个等级一个字符（a + 固定位号）：两端按同一张位号表配对。位号不依赖注册顺序，所以本模组三档
-            // 仍是 a/b/c。
-            snapshot.append(tier == null ? (char) 63 : (char) (97 + ModularCellTiers.indexOf(tier)));
-        }
-        return snapshot.toString();
-    }
 
     /**
-     * 组件槽用的库存：按「档 × 组件类型」聚合的视图。
+     * 升级卡槽用的库存：按卡种聚合的视图，共 4 个桶。
      *
-     * <p>底层没有第二份数据：读的时候扫一遍该档各模块的真实组件槽，把同种组件并成一格（件数是它们的和）；
-     * 写的时候不动那一格的「位置」，而是把组件摊到该档各模块的空槽上（{@link #installInto}）——所以玩家放进
-     * 哪一格不影响结果，一格只是「一种组件的一个桶」。</p>
+     * <p>底层没有第二份数据：读的时候扫一遍结构里的升级容量模块，把同种卡并成一格；写的时候不动那一格的
+     * 「位置」，而是把卡摊到各模块的空槽上（{@link #installInto}）。总张数由升级容量模块数封顶。</p>
      *
-     * <p>表示栈的件数按 {@link EnergyModuleSlotSemantics#MAX_REPORTED_COUNT} 封顶：真实件数常常远超一叠，
-     * 而栈本身只是个桶（一格 = 一种组件），给它个数只为搬运量服务；显示值由屏幕画。</p>
+     * <p>表示栈的件数按 {@link #MAX_REPORTED_COUNT} 封顶：真实件数常常远超一叠，而栈本身只是个桶（一格 =
+     * 一种卡），给它个数只为搬运量服务；显示值由屏幕画。</p>
      */
     private final class ModuleComponentInventory implements InternalInventory {
 
-        private final ItemStack[] clientMirror = new ItemStack[MAX_SLOT_COUNT];
+        private final ItemStack[] clientMirror = new ItemStack[UPGRADE_SLOT_COUNT];
 
         private ModuleComponentInventory() {
             Arrays.fill(this.clientMirror, ItemStack.EMPTY);
@@ -842,34 +503,30 @@ public class EnergyModuleTerminalMenu extends AEBaseMenu {
 
         @Override
         public int size() {
-            return MAX_SLOT_COUNT;
+            return UPGRADE_SLOT_COUNT;
         }
 
-        /**
-         * 从这一格代表的桶里抽走若干件（对帐写入用，见 {@code ComponentBucketSlot#set}）。
-         */
+        /** 从这一格代表的桶里抽走若干张（对帐写入用，见 {@code ComponentBucketSlot#set}）。 */
         private void removeKind(int slotIndex, int count) {
             var kind = kindAt(slotIndex);
             if (kind == null) {
                 return;
             }
             int removed = uninstallFrom(kind.stack(), count);
-            upgradeUsed = Math.max(0, upgradeUsed - removed);
+            if (removed > 0) {
+                refreshUpgradeBuckets();
+            }
         }
 
-        /** 该格对应的聚合条目；客户端、空带、标题行、或该格还没用到时给 {@code null}。 */
+        /** 该格对应的聚合条目；越界或这一格还没用到时给 {@code null}。 */
         @Nullable
         private ComponentKind kindAt(int slot) {
-            var row = rowAt(slot);
-            if (row == null || row.title() || !row.isUpgradeGroup()) {
-                return null;
-            }
-            int index = row.firstKind() + columnAt(slot);
-            return index >= 0 && index < upgradeKinds.size() ? upgradeKinds.get(index) : null;
+            return slot >= 0 && slot < UPGRADE_SLOT_COUNT ? upgradeBuckets[slot] : null;
         }
+
         @Override
         public ItemStack getStackInSlot(int slot) {
-            if (slot < 0 || slot >= MAX_SLOT_COUNT) {
+            if (slot < 0 || slot >= UPGRADE_SLOT_COUNT) {
                 return ItemStack.EMPTY;
             }
             if (!isServerSide()) {
@@ -879,14 +536,14 @@ public class EnergyModuleTerminalMenu extends AEBaseMenu {
             if (kind == null) {
                 return ItemStack.EMPTY;
             }
-            // 件数要报出来，原版才知道「这一格有几个」（见 MAX_REPORTED_COUNT）；超过上限的部分由屏幕画。
+            // 件数要报出来，原版才知道「这一格有几张」（见 MAX_REPORTED_COUNT）；超过上限的部分由屏幕画。
             return kind.stack().copyWithCount(Math.min(kind.count(), MAX_REPORTED_COUNT));
         }
 
         @Override
         public void setItemDirect(int slot, ItemStack stack) {
             // 镜像只在客户端有意义（服务端读路径不问它），服务端写进来只会白占一格引用。
-            if (!isServerSide() && slot >= 0 && slot < MAX_SLOT_COUNT) {
+            if (!isServerSide() && slot >= 0 && slot < UPGRADE_SLOT_COUNT) {
                 this.clientMirror[slot] = stack;
             }
         }
@@ -896,13 +553,20 @@ public class EnergyModuleTerminalMenu extends AEBaseMenu {
             if (!UpgradeCards.isUpgradeCard(stack)) {
                 return false;
             }
-            var row = rowAt(slot);
-            return row != null && !row.title() && row.isUpgradeGroup() && upgradeUsed < upgradeModules;
+            int kindIndex = UpgradeCards.kindOf(stack).ordinal();
+            if (kindIndex < 0 || kindIndex >= UPGRADE_SLOT_COUNT) {
+                return false;
+            }
+            if (upgradeUsed >= upgradeModules) {
+                return false;
+            }
+            var current = kindAt(slot);
+            return current == null || UpgradeCards.isSameKind(current.stack(), stack);
         }
 
         @Override
         public int getSlotLimit(int slot) {
-            // 一格能放多少由「该档还剩多少名额」封顶，而那名额随时在变。这里报一个不限额，真正拦在 insertItem 里
+            // 一格能放多少由「结构还剩多少名额」封顶，而那名额随时在变。这里报一个不限额，真正拦在 insertItem 里
             // 按当时的名额算；报一个固定值会让 UI 把多余的量默默丢掉，玩家看到的是「放了却少了」。
             return Integer.MAX_VALUE;
         }
@@ -912,8 +576,12 @@ public class EnergyModuleTerminalMenu extends AEBaseMenu {
             if (stack.isEmpty() || !UpgradeCards.isUpgradeCard(stack)) {
                 return stack;
             }
-            var row = rowAt(slot);
-            if (row == null || row.title() || !row.isUpgradeGroup()) {
+            int kindIndex = UpgradeCards.kindOf(stack).ordinal();
+            if (kindIndex < 0 || kindIndex >= UPGRADE_SLOT_COUNT) {
+                return stack;
+            }
+            var current = kindAt(slot);
+            if (current != null && !UpgradeCards.isSameKind(current.stack(), stack)) {
                 return stack;
             }
             int room = upgradeModules - upgradeUsed;
@@ -923,7 +591,9 @@ public class EnergyModuleTerminalMenu extends AEBaseMenu {
             int count = Math.min(stack.getCount(), room);
             if (!simulate) {
                 int placed = installInto(stack.copyWithCount(1), count);
-                upgradeUsed += placed;
+                if (placed > 0) {
+                    refreshUpgradeBuckets();
+                }
                 return placed >= stack.getCount() ? ItemStack.EMPTY
                         : stack.copyWithCount(stack.getCount() - placed);
             }
@@ -942,99 +612,12 @@ public class EnergyModuleTerminalMenu extends AEBaseMenu {
             }
             if (!simulate) {
                 int removed = uninstallFrom(kind.stack(), count);
-                upgradeUsed = Math.max(0, upgradeUsed - removed);
+                if (removed > 0) {
+                    refreshUpgradeBuckets();
+                }
                 return removed <= 0 ? ItemStack.EMPTY : kind.stack().copyWithCount(removed);
             }
             return kind.stack().copyWithCount(count);
-        }
-
-        @Nullable
-        private TerminalRows.Row rowAt(int slot) {
-            if (slot < 0 || slot >= MAX_SLOT_COUNT) {
-                return null;
-            }
-            return bandRows[slot / SLOTS_PER_ROW];
-        }
-
-        private int columnAt(int slot) {
-            return slot % SLOTS_PER_ROW;
-        }
-    }
-
-    /**
-     * 标题行的等级图标槽用的库存：每条带一格，内容是该档模块的方块物品（不可取出、不可放入）。
-     *
-     * <p>放的是「假物品」：只是拿这一档的方块物品当图标，不带坐标也不代表某一台机器——标题行讲的是「这一组是
-     * 哪一档」，而不是某一块。玩家看不到它的内部数据，拿也拿不走（抽取恒空、放入恒拒）。</p>
-     */
-    private final class ModuleTitleInventory implements InternalInventory {
-
-        /** 每格对应的等级；{@code null} = 这一条带不是标题行或属于升级组（服务端填，客户端用同步过来的栈）。 */
-        private final EnergyCellTier[] tiers = new EnergyCellTier[MAX_ROWS];
-        /** 这一格是不是升级容量模块组的标题行（图标用升级容量模块方块物品）。 */
-        private final boolean[] upgradeBands = new boolean[MAX_ROWS];
-        private final ItemStack[] clientMirror = new ItemStack[MAX_ROWS];
-
-        private ModuleTitleInventory() {
-            Arrays.fill(this.clientMirror, ItemStack.EMPTY);
-        }
-
-        /** 行表定型后重填：每条带是不是标题行、是哪一档。 */
-        private void refresh(TerminalRows.Row[] rows) {
-            for (int band = 0; band < MAX_ROWS; band++) {
-                var row = rows[band];
-                boolean isTitle = row != null && row.title();
-                this.tiers[band] = isTitle ? row.tier() : null;
-                this.upgradeBands[band] = isTitle && row.isUpgradeGroup();
-            }
-        }
-
-        @Override
-        public int size() {
-            return MAX_ROWS;
-        }
-
-        @Override
-        public ItemStack getStackInSlot(int slot) {
-            if (slot < 0 || slot >= MAX_ROWS) {
-                return ItemStack.EMPTY;
-            }
-            if (!isServerSide()) {
-                return this.clientMirror[slot];
-            }
-            if (this.upgradeBands[slot]) {
-                return new ItemStack(AEModularCellsRegistries.UPGRADE_CAPACITY_MODULE_ITEM.get());
-            }
-            var tier = this.tiers[slot];
-            if (tier == null) {
-                return ItemStack.EMPTY;
-            }
-            // 按等级查方块也可能查不到（那一档没有注册方块套装）：与上面的 null 一样当作「这里没东西」。
-            var block = AEModularCellsRegistries.moduleBlock(tier);
-            return block == null ? ItemStack.EMPTY : new ItemStack(block.asItem());
-        }
-
-        @Override
-        public void setItemDirect(int slot, ItemStack stack) {
-            if (!isServerSide() && slot >= 0 && slot < MAX_ROWS) {
-                this.clientMirror[slot] = stack;
-            }
-        }
-
-        @Override
-        public boolean isItemValid(int slot, ItemStack stack) {
-            return false;
-        }
-
-        @Override
-        public int getSlotLimit(int slot) {
-            return 1;
-        }
-
-        /** 假物品：拿不走（{@code AppEngSlot#mayPickup} 靠它模拟抽取）。 */
-        @Override
-        public ItemStack extractItem(int slot, int amount, boolean simulate) {
-            return ItemStack.EMPTY;
         }
     }
 }

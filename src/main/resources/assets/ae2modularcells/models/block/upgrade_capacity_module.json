@@ -1,7 +1,13 @@
 {
   "parent": "minecraft:block/cube_all",
   "textures": {
-    "all": "ae2modularcells:block/unit",
-    "particle": "ae2modularcells:block/unit"
+    "particle": "ae2modularcells:block/upgrade_capacity_module",
+    "all": "ae2modularcells:block/upgrade_capacity_module",
+    "face": "ae2modularcells:block/upgrade_capacity_module",
+    "upgrade_capacity_module_light": "ae2modularcells:block/upgrade_capacity_module_light",
+    "energy_cell_light_base": "ae2modularcells:block/energy_cell_light_base",
+    "ring_corner": "ae2modularcells:block/ring_corner",
+    "ring_hor": "ae2modularcells:block/ring_side_hor",
+    "ring_ver": "ae2modularcells:block/ring_side_ver"
   }
 }

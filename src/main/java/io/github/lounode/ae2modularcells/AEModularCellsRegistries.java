@@ -178,7 +178,7 @@ public final class AEModularCellsRegistries {
             ITEMS.registerSimpleBlockItem("flow_monitor", FLOW_MONITOR);
 
     /**
-     * 升级容量模块：一个方块、一个升级卡槽，卡真实地存在方块实体里。外观暂时沿用空白模块（{@code unit} 贴图）。
+     * 升级容量模块：一个方块、一个升级卡槽，卡真实地存在方块实体里。外观使用独立橙色底图与成型发光覆盖层。
      */
     public static final DeferredBlock<UpgradeCapacityModuleBlock> UPGRADE_CAPACITY_MODULE =
             BLOCKS.register("upgrade_capacity_module",
@@ -190,15 +190,18 @@ public final class AEModularCellsRegistries {
             ITEMS.registerSimpleBlockItem("upgrade_capacity_module", UPGRADE_CAPACITY_MODULE);
 
     /**
-     * 两张自制升级卡：暂时都借用 AE2 容量卡的贴图（模型里引用 {@code ae2:item/card_capacity}，不往本仓拷贴图）。
+     * 两张自制升级卡：注册为 AE 标准的升级卡（{@code UpgradeCardItem}），自带 AE 的「可安装于」自动 tooltip；
+     * 贴图各自独立（{@code textures/item/super_capacity_card.png} 与 {@code advanced_super_capacity_card.png}）。
      *
-     * <p>超容卡 / 高级超容卡的数值与识别见 {@link io.github.lounode.ae2modularcells.common.UpgradeCards}。</p>
+     * <p>超容卡 / 大型超容卡的数值与识别见 {@link io.github.lounode.ae2modularcells.common.UpgradeCards}。</p>
      */
     public static final DeferredItem<Item> SUPER_CAPACITY_CARD =
-            ITEMS.register("super_capacity_card", () -> new Item(new Item.Properties().stacksTo(64)));
+            ITEMS.register("super_capacity_card",
+                    () -> appeng.api.upgrades.Upgrades.createUpgradeCardItem(new Item.Properties().stacksTo(64)));
 
     public static final DeferredItem<Item> ADVANCED_SUPER_CAPACITY_CARD =
-            ITEMS.register("advanced_super_capacity_card", () -> new Item(new Item.Properties().stacksTo(64)));
+            ITEMS.register("advanced_super_capacity_card",
+                    () -> appeng.api.upgrades.Upgrades.createUpgradeCardItem(new Item.Properties().stacksTo(64)));
 
     /** 升级容量模块的方块实体类型（注册顺序在方块之后，由 static 块里回填）。 */
     public static final DeferredHolder<BlockEntityType<?>, BlockEntityType<UpgradeCapacityModuleBlockEntity>> UPGRADE_CAPACITY_MODULE_BLOCK_ENTITY =

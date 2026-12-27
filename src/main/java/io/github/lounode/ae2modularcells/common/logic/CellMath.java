@@ -9,15 +9,15 @@ import io.github.lounode.ae2modularcells.common.config.ModularCellConfig;
  * 容量与速率的计算口径——只在这里实现一次。
  *
  * <pre>
- * 总容量   T    = Σ A_j × 1.0035^a' × 1.007^b' + 1.6M × n能源 + 12.8M × n高级能源
+ * 总容量   T    = Σ A_j × 1.0035^a' × 1.007^b' + 1.6M × n能源 + 12.8M × n大型能源
  * 总速率   T_v  = min(Σ V_j, Σ V_max_j)
- * 总输入   T_in = min(T_v × f_in, Σ V_in_max_j)
+ * 总输入   T_in = T_v × f_in
  * </pre>
  *
  * <p>符号：{@code Σ A_j} 是结构里所有储能模块的基础容量之和（逐块按自己那一档的 A）；{@code a} / {@code b} 是
- * 装在升级容量模块里的超容卡 / 高级超容卡张数，生效张数 {@code a'} / {@code b'} 由
+ * 装在升级容量模块里的超容卡 / 大型超容卡张数，生效张数 {@code a'} / {@code b'} 由
  * {@link UpgradeTotals#effectiveSuperCards()} / {@link UpgradeTotals#effectiveAdvancedSuperCards()} 给出：
- * 每张超容卡必须占一个储能模块的配对名额（先配高级超容卡），多余的卡留在槽里但不参与乘算。两张能源卡不参与
+ * 每张超容卡必须占一个储能模块的配对名额（先配大型超容卡），多余的卡留在槽里但不参与乘算。两张能源卡不参与
  * 配对，装几张就平添几份固定 AE。</p>
  *
  * <p>旧版的「存储组件」体系已整体退役：储能模块不再有组件槽，速率只按每块自己的基础速率 V 求和（上限仍是逐块
@@ -62,9 +62,8 @@ public final class CellMath {
         return Math.min(Math.max(0L, summedModuleRates), Math.max(0L, summedMaxTransferRates));
     }
 
-    /** 总输入速率：{@code T_in = min(T_v × f_in, Σ V_in_max_j)}，充能方向比放电方向更紧。 */
-    public static long totalInputRate(long totalTransferRate, long summedMaxInputRates) {
-        long input = Math.round(totalTransferRate * ModularCellConfig.inputRatio());
-        return Math.min(input, Math.max(0L, summedMaxInputRates));
+    /** 总输入速率：{@code T_in = T_v × f_in}。模块不再提供逐块输入上限，只按整段总速率与配置比例收口。 */
+    public static long totalInputRate(long totalTransferRate) {
+        return Math.round(Math.max(0L, totalTransferRate) * ModularCellConfig.inputRatio());
     }
 }

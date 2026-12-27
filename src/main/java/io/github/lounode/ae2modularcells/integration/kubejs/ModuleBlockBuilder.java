@@ -14,7 +14,7 @@ import io.github.lounode.ae2modularcells.common.block.EnergyCellModuleBlock;
 /**
  * 脚本里的模块方块 builder：{@code event.create('my_tier_energy_cell_module', 'ae2modularcells:module')}。
  *
- * <p>五个数值就是 {@link EnergyCellTier} 的五个字段，默认值与内置的基础档一致——脚本只写关心的那几个即可。</p>
+ * <p>四个数值就是 {@link EnergyCellTier} 的字段，默认值与内置的基础档一致——脚本只写关心的那几个即可。</p>
  *
  * <p>它同时是「脚本定义一个新档位」这个动作的全部：等级由它产出，方块、方块物品与方块实体类型也都由它这条链
  * 建出来（见类 javadoc 里关于入口为何是方块的说明）。</p>
@@ -25,7 +25,6 @@ public class ModuleBlockBuilder extends BuilderBase<EnergyCellModuleBlock> {
     private long baseTransferRate = 1_000L;
     private int componentSlots = 1;
     private long maxTransferRate = 16_000L;
-    private long maxInputRate = 8_000L;
     private String tierId;
 
     private EnergyCellTier tier;
@@ -60,9 +59,13 @@ public class ModuleBlockBuilder extends BuilderBase<EnergyCellModuleBlock> {
         return this;
     }
 
-    /** 每块提供的输入速率上限 V_in_max（AE/t）；整段上限同样是逐块之和。 */
+    /**
+     * 兼容旧脚本的空方法：模块已不再提供逐块输入上限，该值会被忽略。
+     *
+     * @deprecated 保留只为让旧整合包脚本仍能加载；新脚本不要写。
+     */
+    @Deprecated
     public ModuleBlockBuilder maxInputRate(long value) {
-        this.maxInputRate = value;
         return this;
     }
 
@@ -110,8 +113,7 @@ public class ModuleBlockBuilder extends BuilderBase<EnergyCellModuleBlock> {
      */
     EnergyCellTier tier() {
         if (tier == null) {
-            tier = new EnergyCellTier(tierId(), baseCapacity, baseTransferRate, componentSlots,
-                    maxTransferRate, maxInputRate);
+            tier = new EnergyCellTier(tierId(), baseCapacity, baseTransferRate, componentSlots, maxTransferRate);
             ModularCellsApi.registerLateTier(
                     ResourceLocation.fromNamespaceAndPath(id.getNamespace(), tierId()), tier);
         }

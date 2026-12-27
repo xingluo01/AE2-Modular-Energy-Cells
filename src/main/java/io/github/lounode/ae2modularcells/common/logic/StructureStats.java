@@ -11,8 +11,8 @@ import io.github.lounode.ae2modularcells.common.UpgradeTotals;
  * 免得同一个结构在两处各算一遍、算出两个值。</p>
  *
  * <p><b>混等级后「等级」是两个不同的东西</b>：{@link #tier} 是这段里最高的那一档，只用于界面文案；
- * {@link #tierMask} 记录出现了哪几档，用于界面区分「一段同等级」与「混拼」。两个上限（{@code V_max} /
- * {@code V_in_max}）是**逐块提供量之和**（见 {@link #rateCapSum} / {@link #inputCapSum}），与代表等级无关。</p>
+ * {@link #tierMask} 记录出现了哪几档，用于界面区分「一段同等级」与「混拼」。速率上限（{@code V_max}）是
+ * **逐块提供量之和**（见 {@link #rateCapSum}），与代表等级无关；模块不再提供逐块输入上限。</p>
  *
  * <p><b>升级卡统计也在快照里</b>（{@link #upgrades}）：卡一装一卸账目就变，快照自然变化，终端靠
  * {@link #equals} 判断要不要重填窗口——不需要另加一条「卡内容比对」。它同样是结构级稳定的（只随结构/卡变）。</p>
@@ -23,14 +23,13 @@ import io.github.lounode.ae2modularcells.common.UpgradeTotals;
  * @param totalCapacity     总容量 T
  * @param summedModuleRate  未收口的模块速率之和 Σ V_j
  * @param totalTransferRate 总速率 T_v = min(Σ V_j, Σ V_max_j)
- * @param totalInputRate    总输入速率 T_in = min(T_v × f_in, Σ V_in_max_j)
+ * @param totalInputRate    总输入速率 T_in = T_v × f_in
  * @param rateCapSum        整段速率上限之和 Σ V_max_j
- * @param inputCapSum       整段输入上限之和 Σ V_in_max_j
  * @param upgrades          升级统计（储能模块数、升级容量模块数、四类卡张数）
  */
 public record StructureStats(EnergyCellTier tier, int tierMask, int side, long totalCapacity,
         long summedModuleRate, long totalTransferRate, long totalInputRate, long rateCapSum,
-        long inputCapSum, UpgradeTotals upgrades) {
+        UpgradeTotals upgrades) {
 
     public StructureStats {
         upgrades = upgrades == null ? UpgradeTotals.ZERO : upgrades;
@@ -61,20 +60,19 @@ public record StructureStats(EnergyCellTier tier, int tierMask, int side, long t
         return tierCount() > 1;
     }
 
-    /** 按容量、速率与两级上限收口账目，避免每个调用方各写一次 min。 */
+    /** 按容量与两级速率收口账目，避免每个调用方各写一次 min。 */
     public static StructureStats of(EnergyCellTier tier, int tierMask, int side, long totalCapacity,
-            long summedModuleRates, long summedMaxTransferRates, long summedMaxInputRates, UpgradeTotals upgrades) {
+            long summedModuleRates, long summedMaxTransferRates, UpgradeTotals upgrades) {
         long transfer = CellMath.totalTransferRate(summedModuleRates, summedMaxTransferRates);
         return new StructureStats(tier, tierMask, side, totalCapacity, summedModuleRates, transfer,
-                CellMath.totalInputRate(transfer, summedMaxInputRates), summedMaxTransferRates,
-                summedMaxInputRates, upgrades);
+                CellMath.totalInputRate(transfer), summedMaxTransferRates, upgrades);
     }
 
     /** 没有升级卡时的 {@link #of} 重载。 */
     public static StructureStats of(EnergyCellTier tier, int tierMask, int side, long totalCapacity,
-            long summedModuleRates, long summedMaxTransferRates, long summedMaxInputRates) {
+            long summedModuleRates, long summedMaxTransferRates) {
         return of(tier, tierMask, side, totalCapacity, summedModuleRates, summedMaxTransferRates,
-                summedMaxInputRates, UpgradeTotals.ZERO);
+                UpgradeTotals.ZERO);
     }
 
     /**
@@ -84,7 +82,7 @@ public record StructureStats(EnergyCellTier tier, int tierMask, int side, long t
      */
     public static StructureStats single(EnergyCellTier tier) {
         return of(tier, tierBit(tier), 1, tier.baseCapacity(), tier.baseTransferRate(),
-                tier.maxTransferRate(), tier.maxInputRate(), UpgradeTotals.ZERO);
+                tier.maxTransferRate(), UpgradeTotals.ZERO);
     }
 
     /** 某一档对应的位掩码位：位号就是等级在注册表里的整数 id（也就是注册顺序）。 */

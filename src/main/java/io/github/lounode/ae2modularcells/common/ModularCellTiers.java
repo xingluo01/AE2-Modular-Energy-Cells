@@ -80,11 +80,11 @@ public final class ModularCellTiers {
      */
 
     private static final EnergyCellTier BASIC_INSTANCE =
-            new EnergyCellTier(BASIC_ID, 200_000L, 1_000L, 1, 16_000L, 8_000L);
+            new EnergyCellTier(BASIC_ID, 200_000L, 1_000L, 1, 16_000L);
     private static final EnergyCellTier DENSE_INSTANCE =
-            new EnergyCellTier(DENSE_ID, 1_600_000L, 8_000L, 2, 128_000L, 64_000L);
+            new EnergyCellTier(DENSE_ID, 1_600_000L, 8_000L, 2, 128_000L);
     private static final EnergyCellTier SUPERDENSE_INSTANCE =
-            new EnergyCellTier(SUPERDENSE_ID, 12_800_000L, 64_000L, 3, 1_024_000L, 512_000L);
+            new EnergyCellTier(SUPERDENSE_ID, 12_800_000L, 64_000L, 3, 1_024_000L);
 
     /** 模块化基础能量单元：200 kAE / 块，1 个组件槽位。 */
     public static final DeferredHolder<EnergyCellTier, EnergyCellTier> BASIC =

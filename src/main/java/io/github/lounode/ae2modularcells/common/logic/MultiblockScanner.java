@@ -212,8 +212,9 @@ public final class MultiblockScanner {
                     continue;
                 }
                 if (tail >= queue.length) {
-                    // 队列满了却没触发上面的上界判定，说明边界条件被改坏了；宁可当场失败也不要静默截断。
-                    throw new IllegalStateException("结构检测的队列溢出：上界判定与队列容量不一致");
+                    // 队列里每个条目都是已访问过的结构件，入队数就是连通块大小；装不下说明超过了上限。
+                    // 必须在入队前判，否则超大规模的结构会先触发缓冲溢出而不是「不成立」。
+                    return Result.notFormed("连通块已超过 " + ModularCellConstants.MAX_BLOCKS + " 块上限");
                 }
 
                 markVisited(visited, nx, ny, nz);

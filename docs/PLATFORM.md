@@ -34,7 +34,7 @@ A single module standing on its own still works as a small energy cell.
 - Build a solid cube of modules — **tiers can be mixed** — anywhere from 3×3×3 to 16×16×16.
 - Once formed, the cube is **one energy storage on the ME network** with a single shared pool: only the structure's core provides the storage, and cables attach to **module** blocks — any face of a module works. (The monitors take part in the cube but expose no grid connection, only the FE face.)
 - Storage is summed per block, so a larger cube holds more; the transfer caps are summed too, so a larger cube really does move more power.
-- Discharging into the network runs at the full rate. Charging is deliberately slower — the input cap is half the transfer rate.
+- Discharging into the network runs at the full rate. Charging is deliberately slower — input runs at half the transfer rate.
 - Break any block and the structure comes apart: the terminal closes, that block's components drop, and the remaining blocks fall back to standalone units. Place the block again and the cube reforms.
 
 ### Storage components
@@ -73,7 +73,7 @@ They take part in the cube (the structure still forms with them in it) but contr
 
 ### Tooltips and Jade
 
-Item tooltips list base storage, base input cap and component slots. With Jade installed, looking at a module shows whether the structure is formed, its side length, and — through AE2's own provider — the stored amount.
+Item tooltips list base storage. With Jade installed, looking at a module shows whether the structure is formed, its side length, and — through AE2's own provider — the stored amount.
 
 ### Recipes
 

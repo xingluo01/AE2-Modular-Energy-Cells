@@ -180,6 +180,17 @@ public final class ConnectedModuleBakedModel implements IDynamicBakedModel {
         byBlockId.put(ResourceLocation.fromNamespaceAndPath(AE2ModularCells.MOD_ID, "energy_monitor"), monitorModel);
         byBlockId.put(ResourceLocation.fromNamespaceAndPath(AE2ModularCells.MOD_ID, "flow_monitor"), monitorModel);
 
+        // 升级容量模块：未成型铺独占底图，成型后按连接收边并在共用底板上叠独占发光覆盖层。
+        byBlockId.put(
+                ResourceLocation.fromNamespaceAndPath(AE2ModularCells.MOD_ID, "upgrade_capacity_module"),
+                new UpgradeCapacityModuleBakedModel(
+                        sprite(event, "upgrade_capacity_module"),
+                        sprite(event, "energy_cell_light_base"),
+                        sprite(event, "upgrade_capacity_module_light"),
+                        sprite(event, "ring_corner"),
+                        sprite(event, "ring_side_hor"),
+                        sprite(event, "ring_side_ver")));
+
         int[] replaced = { 0 };
         event.getModels().replaceAll((location, model) -> {
             if (ModelResourceLocation.INVENTORY_VARIANT.equals(location.variant())) {

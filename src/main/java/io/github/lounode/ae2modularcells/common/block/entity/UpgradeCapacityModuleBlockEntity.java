@@ -1,5 +1,6 @@
 package io.github.lounode.ae2modularcells.common.block.entity;
 
+import java.util.EnumSet;
 import java.util.Objects;
 
 import org.jetbrains.annotations.Nullable;
@@ -14,6 +15,7 @@ import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.block.entity.BlockEntityType;
 import net.minecraft.world.level.block.state.BlockState;
 
+import net.neoforged.neoforge.client.model.data.ModelData;
 import net.neoforged.neoforge.energy.IEnergyStorage;
 
 import appeng.api.inventories.InternalInventory;
@@ -22,6 +24,7 @@ import appeng.util.inv.AppEngInternalInventory;
 import appeng.util.inv.filter.IAEItemFilter;
 
 import io.github.lounode.ae2modularcells.common.UpgradeCards;
+import io.github.lounode.ae2modularcells.common.block.StructurePart;
 import io.github.lounode.ae2modularcells.common.block.UpgradeCapacityModuleBlock;
 
 /**
@@ -235,6 +238,31 @@ public class UpgradeCapacityModuleBlockEntity extends AEBaseInvBlockEntity {
             this.loading = false;
         }
         this.corePos = data.contains("core") ? BlockPos.of(data.getLong("core")) : null;
+    }
+
+    /**
+     * 连接位：哪几面贴着结构件。与模块 / 监控器同一套 {@link EnergyCellModuleModelData}，客户端拿它按连接收边。
+     */
+    @Override
+    public ModelData getModelData() {
+        return EnergyCellModuleModelData.create(connections());
+    }
+
+    /** 六面里哪几面贴着结构件；与结构判定同口径（只看是不是 {@link StructurePart}），渲染路径不触发区块加载。 */
+    private EnumSet<Direction> connections() {
+        var out = EnumSet.noneOf(Direction.class);
+        var level = this.level;
+        if (level == null) {
+            return out;
+        }
+        var cursor = new BlockPos.MutableBlockPos();
+        for (var direction : Direction.values()) {
+            cursor.setWithOffset(this.worldPosition, direction);
+            if (level.isLoaded(cursor) && level.getBlockState(cursor).getBlock() instanceof StructurePart) {
+                out.add(direction);
+            }
+        }
+        return out;
     }
 
     /** 客户端同步走 NBT（与监控器 / 模块同口径）。 */

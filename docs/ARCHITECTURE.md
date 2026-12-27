@@ -55,13 +55,13 @@
 
 ### 2.1 等级（`EnergyCellTier`）
 
-三个内置等级：基础 / 致密 / 超密。它们各自是一个**注册表元素**（注册表键 `ae2modularcells:energy_cell_tier`），不是枚举——其他模组可以用自己的命名空间注册新等级，接入方式见 §5.1。公式要用的五个数值现在是等级对象的字段（`common/EnergyCellTier.java`）：基础容量 A、基础速率 V、组件槽位 C_tier、每块速率上限 V_max、每块输入速率上限 V_in_max（整段上限 = 各块之和）。
+三个内置等级：基础 / 致密 / 超密。它们各自是一个**注册表元素**（注册表键 `ae2modularcells:energy_cell_tier`），不是枚举——其他模组可以用自己的命名空间注册新等级，接入方式见 §5.1。公式要用的四个数值是等级对象的字段（`common/EnergyCellTier.java`）：基础容量 A、基础速率 V、组件槽位 C_tier、每块速率上限 V_max（整段上限 = 各块之和）；模块不再提供逐块输入上限。
 
-| 等级 | A 基础容量 | 槽位 C_tier | V 基础速率 | V_max 每块速率上限 | V_in_max 每块输入上限 |
-|---|---:|---:|---:|---:|---:|
-| 基础 | 200 000 AE | 1 | 1 000 AE/t | 16 000 AE/t | 8 000 AE/t |
-| 致密 | 1 600 000 AE | 2 | 8 000 AE/t | 128 000 AE/t | 64 000 AE/t |
-| 超密 | 12 800 000 AE | 3 | 64 000 AE/t | 1 024 000 AE/t | 512 000 AE/t |
+| 等级 | A 基础容量 | 槽位 C_tier | V 基础速率 | V_max 每块速率上限 |
+|---|---:|---:|---:|---:|
+| 基础 | 200 000 AE | 1 | 1 000 AE/t | 16 000 AE/t |
+| 致密 | 1 600 000 AE | 2 | 8 000 AE/t | 128 000 AE/t |
+| 超密 | 12 800 000 AE | 3 | 64 000 AE/t | 1 024 000 AE/t |
 
 数值只此一处（`common/ModularCellTiers.java` 的三档声明）；结构汇总、菜单展示、配方（若需要）都引用等级实例，不写第二份字面量。
 
@@ -81,7 +81,7 @@
 
 - 形状：**实心立方体**，边长 3 – 16；**等级不参与几何判定**——一段里可以混拼基础/致密/超致密。
   - 每块按**自己那一档**算 `D` 与 `D_v`，整段就是逐块求和。
-  - 两个结构级上限 `V_max` / `V_in_max` 是**逐块提供量之和**：每块按自己那一档出自己的上限，整段上限 = Σ 各块上限。口径理由：上限是「这一段一共能传多快」，而一块的传输能力随方块数线性叠加；取「出现过的最高档」会把它变成固定值（一拼成立方体就顶格，扩建与加组件都不再有效），而那正是需求里要避免的。
+  - 结构级上限 `V_max` 是**逐块提供量之和**：每块按自己那一档出自己的上限，整段上限 = Σ 各块上限。口径理由：上限是「这一段一共能传多快」，而一块的传输能力随方块数线性叠加；取「出现过的最高档」会把它变成固定值（一拼成立方体就顶格，扩建与加组件都不再有效），而那正是需求里要避免的。
   - 整段的「代表等级」就是那个最高档，只用于取界面文案；账目里的容量与速率不经过它（它们传进来之前已经算完）。
   - 界面在混拼时报「混合等级（N 种）」，不报单一等级名——报单一名字会把「这一段里有三档」说成一种；
     浮层只报「已成型 + 模块尺寸」，不报等级——混拼结构报单一名字会把「这一段里有三档」说成一种，
@@ -91,7 +91,7 @@
 - **成型**：整段作为一个整体能量存储接入 ME 网络——每块各交自己的节点，但对外只挂一份存储、频道只算 1 条，任意面接线。
 - **总额逐块求和**：`T = Σ D_j`、`T_v = min(Σ D_vj, Σ V_max_j)`。之所以不是 `D × N`，是因为每块的槽位内容可以不同；配置相同时两者结果一致。
 - **速率上限随结构增长**：`Σ V_max_j` 是逐块之和，所以扩建与换高档方块都会真的变快；单块自己的上限（如基础档 16 kAE/t）只在单块时生效。
-- **充能比放电慢**：`T_in = min(T_v × f_in, Σ V_in_max_j)`，f_in = 0.5。**它对 FE/外部路径是真限制**：那条路径经 AE2 的 `injectExternalPower` 落到 `funnelPowerIntoStorage`，按每 tick 剩余额度 `T_in − 已收` 收口，超出部分原样退回。
+- **充能比放电慢**：`T_in = T_v × f_in`，f_in = 0.5；模块不再提供逐块输入上限。**它对 FE/外部路径是真限制**：那条路径经 AE2 的 `injectExternalPower` 落到 `funnelPowerIntoStorage`，按每 tick 剩余额度 `T_in − 已收` 收口，超出部分原样退回。
 - **网格侧无法限速（已核实）**：AE2 的 `EnergyService` 直接调 `injectAEPower`，而 `injectAEPower` / `extractAEPower` / `getAEMaxPower` 在 `AEBasePoweredBlockEntity` 上均为 `final` → 子类盖不住。也就是说 `T_v`（放电）与网格侧充能目前只是显示值；要让它们真生效只能自行实现 `IAEPowerStorage`（不再继承 AE 的 powered 基类）。
 - **拆解**：任一方块被破坏 → 结构失效 → GUI 关闭、该方块上的组件掉落、剩余方块回退为独立元件。
 
@@ -165,7 +165,7 @@
 
 1. 方块被放置或破坏（`onPlace` / `onRemove`；邻居变化只用来重取连接状态，不触发重扫）。
 2. 触发检测：从被放置的方块（或被拆方块的邻居里挑一块）扩张 → 得到结果（最小角、边长）或失败。放置路径不立即扫：坐标先入待办集合，由 tick 末统一处理（见下）。
-3. 成功：核心写入快照（容量 `T = Σ D_j`、速率 `T_v = min(Σ D_vj, Σ V_max_j)`、输入 `T_in = min(T_v × f_in, Σ V_in_max_j)`，三项都是逐块求和），其余方块写核心引用。同时把 `FORMED` 写进方块状态（只发客户端）：模型按 `formed=false/true` 选，边框仍按六向邻块现算（见 §2.4）。
+3. 成功：核心写入快照（容量 `T = Σ D_j`、速率 `T_v = min(Σ D_vj, Σ V_max_j)`、输入 `T_in = T_v × f_in`，容量与速率逐块求和），其余方块写核心引用。同时把 `FORMED` 写进方块状态（只发客户端）：模型按 `formed=false/true` 选，边框仍按六向邻块现算（见 §2.4）。
 4. 失败：参与检测的那一段整体回退为独立元件；原本成型的那一段若被拆，能量留在被拆时的那台核心方块上、随方块消失（`TODO.md` 待定项 3 已定）。
 
 ### 3.2 右键方块 → 该方块的 GUI
@@ -173,15 +173,12 @@
 0. **只有成型才有屏**：单块与「没拼成立方体的一堆」右键无反应，屏也就不存在。判据是结构检测的结果（{@code EnergyCellModuleBlockEntity#isFormed}）；`FORMED` 方块状态只承担外观切换，不作为开屏判据（§2.4）。结构失效时服务端在 `broadcastChanges` 里把玩家退出去（AE2 自己的写法：`getPlayer().closeContainer()`）。
 1. 客户端右键 → 服务端按该方块开屏（**不是**核心的菜单：屏幕列出的是整段结构里的模块，但入口是手上这一块）。
 2. 菜单在服务端构造时向核心要一份**总览快照**（代表等级、等级掩码、边长、模块数、总容量、总速率、总输入速率），经 `@GuiSync` 发给客户端；未成型时退化为边长 1、容量就是它自己。
-3. **面板高度是拼出来的**：表头（17px）+ N 条 18px 带 + 表尾（88px），贴图切片给三段的高。N 由客户端按「终端样式」档位与窗口高度算（SMALL/MEDIUM/TALL/FULL → 4/6/8/填满，夹在 4~12），算完报给服务端（`menu.visibleRows`）——服务端不知道玩家窗口多大，这个值只能客户端报、服务端夹。换档或改窗口尺寸后面板会变高变矮；**表尾里的东西（玩家背包与快捷栏槽位、两条进度条、三段固定文字）跟着下移**，位移量 `footerDelta = footerTop - 表尾在贴图里的 y`。
-   - 槽位坐标写在样式文档里，改写靠本模组的 AT（`Slot.x/y` 去 final，见 §6）；文档里 `text` 段的坐标是绝对的、挪不动，所以那三段文字由屏幕按「文档坐标 + footerDelta」重画（`setTextHidden` 关掉文档那份，文案仍从文档取）。
-   - 表尾里锚点、玩家槽位的「原始坐标」只记一次（`playerSlotBaseY`），之后每次重排都是「原始 + 位移」——不能累加，且 `setSlotsHidden(sem, false)` 会触发一次全量重摆、必须在它之后再上一次位移。
-4. 一屏 N 条 18px 带，每条带 12 格组件槽；窗口按**行**滑动（`setRowOffset`），服务端夹取后回传，两侧才一致。超出 N 的带在服务端不填内容，否则快速移动会把组件塞进玩家看不见的槽。
-5. **行表按等级分组**（`common/logic/TerminalRows`）：每档一条标题行（占整行的平面带）+ 若干组件行（每行 12 格）。行数是**按内容延伸**的：该档装了几种组件就要几行（12 种一行，至少一行）。行表是平坦的，标题行不绑在它下面那条组件行上；带图按「行角色（标题/组件）× 位置（首/中/末）」两面选——两个维度互不隶属，所以 6 条带是 2×3 的可用组合。**角色决定用哪一组带，所以组件行永远落在带 12 格底纹的槽带上、标题行永远落在平面带上**（贴图里带格线的正好三条：`y=35/71/107`）。
-6. **标题行 = 等级图标槽 + 右侧左对齐的三段文字**：等级名、`模块数量：N`、`已装配存储组件：a/b`（a = 该档已装组件**件数**，b = 该档名额 = 模块数 × 每块槽位数）。三段拼成一行画，放不下时整行按比例缩小（`drawTitleLine`）。**等级名向该档的方块要**（`AEModularCellsRegistries.moduleBlock` → `Block#getName`），不自己拼语言键：拼键依赖「短 id + `_energy_cell_module`」这个只在三档内置等级成立的命名约定，别的实现（KubeJS 脚本注册的等级与方块）拼出来是不存在的键，界面上直接显示裸键；而方块名与物品栏里看到的必然是同一个。图标槽放的是那一档的方块物品（只读假物品），右击图标选中/取消选中该组；选中后快速移动只往这一组落（筛选在 `isValidQuickMoveDestination`，选中状态存服务端）。
-7. **槽位坐标与内容解耦**：第 i 条带的组件格永远在第 i 条带上（坐标写死在样式文档里，运行期不改），行表变动只换「哪条带装什么」。每条带上有两套语义（组件槽 / 标题图标槽），屏幕按当前行表逐条隐藏用不到的那一套——文档必须把 `line_slot_0..11`、`module_title_0..11` 全声明齐（自检脚本会核这个，见 §6）。
-8. 组件格每一个都是可用的：聚合视图下一格一种组件，满 12 种就往下一行延伸，没有「某一块给不出这一格」这回事，所以不再铺 `unavailableSlot` 覆盖层。
-9. **格内件数由屏幕单独画，且只有一个出处**：栈里那个数（`MAX_REPORTED_COUNT` 封顶）只管搬运量，原版画的那份被 `AppEngSlot#setHideAmount(true)` 关掉了——两处都画时坐标完全相同（原版装饰渲染与屏幕用的都是右下角 `x + 17 - 宽度, y + 9`），超过一叠的格子会显示成两个数字叠在一起。屏幕这一份跟着左侧那枚「显示方式」按钮的档位（字母 / 科学 / 工程）格式化，并按格子宽度自适应缩小（`drawSlotCount`），不再溢出到隔壁格。
+3. **面板是固定的 AE 风格紧凑布局**（176×168）：上方内框两条横向进度条（储能 / 输入速率），下方玩家物品栏。布局全部来自样式文档（`energy_module_terminal.json`），屏幕只按 id 取贴图；进度条填充层取贴图下方 148×6 的纯色条按比例裁左端贴入轨道内区。
+4. **升级槽挂在面板右侧的 AE 标准升级栏**：`UpgradesPanel` 按 `common/common.json` 的 `widgets.upgrades`（`right:2, top:0`）定位并绘制，固定 4 格，槽位语义使用 AE2 的 `SlotSemantics.UPGRADE`。四类升级卡各占一个聚合桶（下标 = `UpgradeCards.Kind#ordinal()`），格内显示已装张数；**整段结构能装的卡总张数 = 升级容量模块方块数**（1 块 1 张卡），即每格堆叠上限与总可放数都由它决定。
+5. **槽内内容由服务端填**。`ModuleComponentInventory` 按卡种聚合 4 个桶：服务端从结构里的升级容量模块现算，客户端留一份 `clientMirror`；放入时摊到各模块空槽，取出按卡种从结构里卸下。原版菜单槽同步只推「与上次不同」的格子，所以服务端必须存一份镜像再算。
+6. **覆盖层画在槽渲染开头**：没有升级容量模块时 4 格铺 `unavailableSlot`（叉），有模块时铺 `componentSlot`（卡槽标识）。覆盖层挂在 `renderSlot` 而不是 `drawBG`——后者会被 `UpgradesPanel` 的槽背景盖住。
+7. **格内张数由屏幕单独画，且只有一个出处**：栈里那个数（`MAX_REPORTED_COUNT` 封顶）只管搬运量，原版画的那份被 `AppEngSlot#setHideAmount(true)` 关掉了。屏幕这一份跟着左侧「显示方式」按钮的档位（字母 / 科学 / 工程）格式化，并按格子宽度自适应缩小（`drawSlotCount`）。
+8. 左侧工具条只剩两枚按钮：**打开指南**（AE2 的 `OpenGuideButton`）→ **显示方式**（字母 / 科学 / 工程）。面板高度固定，不再有「终端样式」档位按钮。
 
 ### 3.3 组件变化 → 三段重算
 
@@ -200,9 +197,8 @@
 
 菜单与屏幕之间的约定，与姊妹项目同口径：**名字即协议**。已用的值：
 
-- `@GuiSync(60..69)`：`tierId`（等级短 id，字符串，客户端用 `EnergyCellTier.byId` 还原）、`structureSide`、`totalModules`、`totalCapacity`、`totalTransferRate`、`totalInputRate`、`currentEnergy`、`currentInputRate`、`rowOffset`（窗口顶端行号）、`totalRows`。**同一个菜单里不能重复**，AE2 在构造期会当场抛异常。
-- `registerClientAction("setRowOffset")`：屏幕滑动窗口的意图。客户端只发意图，服务端夹取后经上面的 `@GuiSync` 回传，两侧才一致。
-- 槽位窗口不另开协议：模块身份跟着展示槽那张方块物品的物品名走（`gui.ae2modularcells.module_label`），槽同步自带要传的东西。
+- `@GuiSync(60..67)`：`tierId`（等级短 id，字符串，客户端用 `EnergyCellTier.byId` 还原）、`structureSide`、`totalModules`、`totalCapacity`、`totalTransferRate`、`totalInputRate`、`currentEnergy`、`currentInputRate`。
+- `@GuiSync(77)` `slotCountSnapshot`：4 个升级槽各自的已装张数，逗号分隔；`@GuiSync(78)` `upgradeModules`：结构里升级容量模块方块数（总可装卡数与每格堆叠上限）。**同一个菜单里不能重复**，AE2 在构造期会当场抛异常。
 - 方块实体的 NBT key 也是协议：`core`（非核心记的核心位置）、`origin`（核心记的最小角）、`side`、`capacity`、`rate`——定下来就不再改名。组件槽走父类 `AEBaseInvBlockEntity` 的键 **`inv`**（不再自己写一份）；能量走父类自己的 `internalCurrentPower`。
 
 ---
@@ -267,7 +263,7 @@ public static final ModuleBlockSet MY_SET = ModularCellsApi.registerEnergyCellMo
 StartupEvents.registry('block', event => {
     event.create('my_tier_energy_cell_module', 'ae2modularcells:module')
         .capacity(400000).transferRate(2000).componentSlots(2)
-        .maxTransferRate(32000).maxInputRate(16000)
+        .maxTransferRate(32000)
 })
 ```
 
@@ -361,7 +357,7 @@ vanilla 注册表早于本模组的自建注册表（**实测成立，不是契�
 
 **连接渲染怎么接进来的**
 
-- 自定义烘焙模型没走 mixin（AE2 给内建模型开的口子是 `ModelBakery` 的 mixin），用的是公开的 `ModelEvent.ModifyBakingResult`：JSON 与 blockstate 照常是事实源，替换万一没装上最多退回一个普通立方体。连接位由方块实体的 `getModelData()` 现算、`updateShape` 里请求刷新——两端各算各的，所以不需要网络包。边框贴图的分工（角 / 横 / 竖）与合成单元同口径，见 `client/render/ConnectedModuleBakedModel`。
+- 自定义烘焙模型没走 mixin（AE2 给内建模型开的口子是 `ModelBakery` 的 mixin），用的是公开的 `ModelEvent.ModifyBakingResult`：JSON 与 blockstate 照常是事实源，替换万一没装上最多退回一个普通立方体。连接位由方块实体的 `getModelData()` 现算、`updateShape` 里请求刷新——两端各算各的，所以不需要网络包。边框贴图的分工（角 / 横 / 竖）与合成单元同口径，见 `client/render/ConnectedModuleBakedModel`。升级容量模块走同一套连接口径，由 `client/render/UpgradeCapacityModuleBakedModel` 单独出几何：未成型铺 `upgrade_capacity_module` 底图，成型后在共用 `energy_cell_light_base` 上叠 `upgrade_capacity_module_light` 发光覆盖层。
 - **烘焙表里的键不是模型文件名**：1.21 起方块模型按 `BlockModelShaper.stateToModelLocation` 登记，键是 `<方块 id>#<状态串>`；同一张表里物品模型与方块模型**共用 id**，只靠 `#inventory` 变体区分——替换时必须排掉物品那份，否则物品会因为这份模型不出无朝向的面而变透明。按模型文件名去匹配不会报错，只会静静地不生效（本轮踩过一次，已加告警日志）。
 - **手写几何的贴图靠 JSON 声明入图集**：边框贴图不被任何 `elements` 引用，靠 `models/block/*.json` 的 `textures` 段列出才进方块图集；漏了只会拿到 missingno，`install` 里对每个 sprite 校名并告警。
 
@@ -391,7 +387,7 @@ vanilla 注册表早于本模组的自建注册表（**实测成立，不是契�
 
 **数值集中**
 
-- 容量、速率、槽位数、组件折扣（k / kv）与数量加成（b / bv）、输入比例 f_in、速率与输入上限只在 `EnergyCellTier` / `StorageComponentTier` / `ModularCellConstants` 里定义；公式只在 `common/logic/CellMath` 实现一次。别的地方写第二份就是给未来的平衡改动埋雷。
+- 容量、速率、槽位数、组件折扣（k / kv）与数量加成（b / bv）、输入比例 f_in、速率上限只在 `EnergyCellTier` / `StorageComponentTier` / `ModularCellConstants` 里定义；公式只在 `common/logic/CellMath` 实现一次。别的地方写第二份就是给未来的平衡改动埋雷。
 
 **注释里带原因的，别当废话删**
 
@@ -413,13 +409,13 @@ vanilla 注册表早于本模组的自建注册表（**实测成立，不是契�
 
 ## 10. 终端（模块管理终端）
 
-终端是**客户端本地布局**：与 AE2 的样板访问终端（me/patternaccess/PatternAccessTermScreen）同构——行对象列表、客户端排行、Scrollbar 持偏移、样式切换只做客户端重排。三条不变量，动它之前先读：
+终端是固定 176×168 的 AE 风格面板 + 右侧 4 格 AE 标准升级栏（`UpgradesPanel`）。三条不变量，动它之前先读：
 
-1. **行表在客户端算**。服务端只下发三份快照：`@GuiSync(74) structureSnapshot`（按 multiblock 遍历序、每模块一个等级短 id）、`@GuiSync(75) kindSnapshot`（每档组件**种类**数）、`@GuiSync(76) assemblySnapshot`（每档已装**件数**）。客户端把它们交给纯函数 common/logic/TerminalRows 排出整张行表（分组、标题带、该档几行），并自己算标题文字要用的 a/b。**别再引入服务端拼好的行表字符串**——那正是两次首帧 bug（开屏空屏、要等一次画面更新）的来源。
-2. **槽内内容由服务端填**。屏幕看到的内容来自 `ModuleComponentInventory`（按「档 × 组件类型」聚合的视图：服务端每次填窗口时重建 `kindsByTier`，本拍内 144 个槽共用那一份）与 `ModuleTitleInventory`。原版菜单槽同步只推「与上次不同」的格子，所以服务端必须**存一份镜像再算**；按需现算会让同步永远推不出「变了」，客户端就一直是空的（历史事故：模块本体不显示、组件格整列不画）。
-3. **槽位坐标不可改**。坐标写死在 assets/ae2/screens/ae2modularcells/energy_module_terminal.json，运行期只允许改**可见性**（applySlotVisibility / setSlotsHidden）。AE2 的 setSlotsHidden(sem, false) 会触发 positionSlots() 把所有语义拉回文档坐标，任何在客户端写 slot.x/y 的做法都会与它打架。
+1. **升级卡按卡种聚合成 4 个桶**。服务端在 `ModuleComponentInventory` 里按 `UpgradeCards.Kind` 枚举序聚合同种卡，下发 `slotCountSnapshot`（4 个张数）与 `upgradeModules`（总容量）；客户端只解析这份快照，不再维护行表或滚动窗口。
+2. **槽内内容由服务端填**。屏幕看到的 4 个槽来自 `ModuleComponentInventory`（服务端从结构里的升级容量模块现算，客户端留 `clientMirror` 镜像）。原版菜单槽同步只推「与上次不同」的格子，所以服务端必须**存一份镜像再算**；按需现算会让同步永远推不出「变了」。
+3. **槽位坐标由 AE 升级栏接管**。固定 4 个 `SlotSemantics.UPGRADE` 槽的坐标每帧由 `UpgradesPanel.updateBeforeRender` 按样式文档 `widgets.upgrades` 摆好，运行期不要自己改 `slot.x/y`。
 
 另外两条踩过的坑：
 
-- **遍历序必须同源**。EnergyCellModuleBlockEntity#moduleTiersInOrder 与 rows() 必须用同一个 MultiblockScanner.Layout 与同一个 tierOfModuleAt。历史事故：快照曾走窗口列表（moduleTierAt → windowModuleAt），随滚动漂移、两端分组错开，会让玩家把组件装到别的模块上。
-- **兜底要「不隐藏」而不是「少显示」**。快照未到的那一帧不要隐藏任何带，也不要按算出来的行数少排——服务端已经按它自己的行表填了内容，少排会让尾部带被隐藏却仍可写入。
+- **覆盖层不能在 `drawBG` 里画**。`UpgradesPanel` 在 `drawBG` 之后才画槽背景，会把覆盖层盖掉；`unavailableSlot` / `componentSlot` 必须画在 `renderSlot` 开头（槽背景之后、物品之前）。
+- **没有升级容量模块时槽仍要显示**。4 格始终挂载，只靠 `isItemValid` 拒绝放入并铺叉覆盖层；不要禁用槽——`UpgradesPanel` 会按已启用槽数隐藏整个面板。

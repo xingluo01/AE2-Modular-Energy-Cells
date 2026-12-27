@@ -10,7 +10,6 @@ StartupEvents.registry('block', event => {
         .transferRate(32000)
         .componentSlots(2)
         .maxTransferRate(512000)
-        .maxInputRate(256000)
 })
 ```
 
@@ -18,9 +17,9 @@ StartupEvents.registry('block', event => {
 
 KubeJS 要双端都装。只在服务端注册的等级，客户端解不出那一档。
 
-## 五个数值
+## 四个数值
 
-五个方法都可选，不写就用默认值（等同内置基础档）。
+四个方法都可选，不写就用默认值（等同内置基础档）。
 
 | 方法 | 含义 | 默认值 |
 |---|---|---:|
@@ -28,9 +27,8 @@ KubeJS 要双端都装。只在服务端注册的等级，客户端解不出那�
 | `transferRate(long)` | 单模块基础速率 V（AE/t） | 1 000 |
 | `componentSlots(int)` | 每块提供的组件槽位数 | 1 |
 | `maxTransferRate(long)` | 每块提供的速率上限 V_max（AE/t） | 16 000 |
-| `maxInputRate(long)` | 每块提供的输入上限 V_in_max（AE/t） | 8 000 |
 
-定档位时可以拿内置三档做参照：基础 200 kAE / 1 槽 / 1 000 AE/t，致密 1.6 MAE / 2 槽 / 8 000 AE/t，超密 12.8 MAE / 3 槽 / 64 000 AE/t。容量与速率都是逐块求和，两个上限也是逐块之和，公式见[增益算法](../ARCHITECTURE.md)与指南里的同一篇。
+定档位时可以拿内置三档做参照：基础 200 kAE / 1 槽 / 1 000 AE/t，致密 1.6 MAE / 2 槽 / 8 000 AE/t，超密 12.8 MAE / 3 槽 / 64 000 AE/t。容量与速率都是逐块求和，速率上限也是逐块之和；模块不再提供逐块输入上限，公式见[增益算法](../ARCHITECTURE.md)与指南里的同一篇。
 
 ## 等级名
 
@@ -53,7 +51,7 @@ KubeJS 要双端都装。只在服务端注册的等级，客户端解不出那�
 
 掉落不用管：方块本体与里面的组件都由模组自己给。
 
-物品 tooltip 也不用管：**基础储能 / 基础输入速率上限 / 存储组件槽**三行由模组按「五个数值」里的 `capacity` / `maxInputRate` / `componentSlots` 现推，数值改了它跟着变，不需要自己写语言键或接事件。
+物品 tooltip 不用管：**基础储能**由模组按「四个数值」里的 `capacity` 现推并格式化，数值改了它跟着变，不需要自己写语言键或接事件。
 ## 装进整合包
 
 把 [`examples/industrial/kubejs/`](examples/industrial/kubejs/) 整个拷进整合包根目录，进游戏就能用。它已经铺成整合包形态，贴图也带了。这一套不发配方，只能创造模式拿。
