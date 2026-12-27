@@ -1,0 +1,15 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "misc",
+  "key": {
+    "F": { "item": "ae2:fluix_crystal" },
+    "U": { "item": "ae2modularcells:blank_energy_unit" },
+    "P": { "item": "ae2:logic_processor" }
+  },
+  "pattern": [
+    " F ",
+    "FUF",
+    " P "
+  ],
+  "result": { "count": 1, "id": "ae2modularcells:upgrade_capacity_module" }
+}

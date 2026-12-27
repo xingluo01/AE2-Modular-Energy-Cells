@@ -1,0 +1,11 @@
+{
+  "type": "minecraft:crafting_shapeless",
+  "category": "misc",
+  "ingredients": [
+    { "item": "ae2modularcells:super_capacity_card" },
+    { "item": "ae2modularcells:super_capacity_card" },
+    { "item": "ae2:advanced_card" },
+    { "item": "ae2:engineering_processor" }
+  ],
+  "result": { "count": 1, "id": "ae2modularcells:advanced_super_capacity_card" }
+}

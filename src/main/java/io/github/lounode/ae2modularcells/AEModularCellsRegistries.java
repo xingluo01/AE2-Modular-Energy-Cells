@@ -11,6 +11,7 @@ import net.minecraft.network.chat.Component;
 import net.minecraft.world.inventory.MenuType;
 import net.minecraft.world.item.BlockItem;
 import net.minecraft.world.item.CreativeModeTab;
+import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.block.entity.BlockEntityType;
 import net.minecraft.world.level.block.state.BlockBehaviour;
@@ -34,9 +35,11 @@ import io.github.lounode.ae2modularcells.common.ModularCellTiers;
 import io.github.lounode.ae2modularcells.common.block.BlankEnergyUnitBlock;
 import io.github.lounode.ae2modularcells.common.block.EnergyCellModuleBlock;
 import io.github.lounode.ae2modularcells.common.block.MonitorBlock;
+import io.github.lounode.ae2modularcells.common.block.UpgradeCapacityModuleBlock;
 import io.github.lounode.ae2modularcells.common.block.entity.BlankEnergyUnitBlockEntity;
 import io.github.lounode.ae2modularcells.common.block.entity.EnergyCellModuleBlockEntity;
 import io.github.lounode.ae2modularcells.common.block.entity.MonitorBlockEntity;
+import io.github.lounode.ae2modularcells.common.block.entity.UpgradeCapacityModuleBlockEntity;
 import io.github.lounode.ae2modularcells.common.menu.EnergyModuleTerminalMenu;
 
 /**
@@ -171,6 +174,34 @@ public final class AEModularCellsRegistries {
     public static final DeferredItem<BlockItem> FLOW_MONITOR_ITEM =
             ITEMS.registerSimpleBlockItem("flow_monitor", FLOW_MONITOR);
 
+    /**
+     * 升级容量模块：一个方块、一个升级卡槽，卡真实地存在方块实体里。外观暂时沿用空白模块（{@code unit} 贴图）。
+     */
+    public static final DeferredBlock<UpgradeCapacityModuleBlock> UPGRADE_CAPACITY_MODULE =
+            BLOCKS.register("upgrade_capacity_module",
+                    () -> new UpgradeCapacityModuleBlock(BlockBehaviour.Properties.of()
+                            .strength(2.5F, 6.0F)
+                            .requiresCorrectToolForDrops()));
+
+    public static final DeferredItem<BlockItem> UPGRADE_CAPACITY_MODULE_ITEM =
+            ITEMS.registerSimpleBlockItem("upgrade_capacity_module", UPGRADE_CAPACITY_MODULE);
+
+    /**
+     * 两张自制升级卡：暂时都借用 AE2 容量卡的贴图（模型里引用 {@code ae2:item/card_capacity}，不往本仓拷贴图）。
+     *
+     * <p>超容卡 / 高级超容卡的数值与识别见 {@link io.github.lounode.ae2modularcells.common.UpgradeCards}。</p>
+     */
+    public static final DeferredItem<Item> SUPER_CAPACITY_CARD =
+            ITEMS.register("super_capacity_card", () -> new Item(new Item.Properties().stacksTo(64)));
+
+    public static final DeferredItem<Item> ADVANCED_SUPER_CAPACITY_CARD =
+            ITEMS.register("advanced_super_capacity_card", () -> new Item(new Item.Properties().stacksTo(64)));
+
+    /** 升级容量模块的方块实体类型（注册顺序在方块之后，由 static 块里回填）。 */
+    public static final DeferredHolder<BlockEntityType<?>, BlockEntityType<UpgradeCapacityModuleBlockEntity>> UPGRADE_CAPACITY_MODULE_BLOCK_ENTITY =
+            BLOCK_ENTITIES.register("upgrade_capacity_module",
+                    () -> createUpgradeCapacityModuleBlockEntityType(UPGRADE_CAPACITY_MODULE));
+
     private static final Map<DeferredBlock<MonitorBlock>, DeferredHolder<BlockEntityType<?>, BlockEntityType<MonitorBlockEntity>>> MONITOR_BLOCK_ENTITIES =
             new java.util.IdentityHashMap<>();
 
@@ -184,6 +215,17 @@ public final class AEModularCellsRegistries {
             MONITOR_BLOCK_ENTITIES.put(monitor, BLOCK_ENTITIES.register(monitor.getId().getPath(),
                     () -> createMonitorBlockEntityType(monitor)));
         }
+    }
+
+    private static BlockEntityType<UpgradeCapacityModuleBlockEntity> createUpgradeCapacityModuleBlockEntityType(
+            DeferredBlock<UpgradeCapacityModuleBlock> block) {
+        AtomicReference<BlockEntityType<UpgradeCapacityModuleBlockEntity>> holder = new AtomicReference<>();
+        var type = BlockEntityType.Builder.of(
+                (pos, state) -> new UpgradeCapacityModuleBlockEntity(holder.get(), pos, state),
+                block.get()).build(null);
+        holder.setPlain(type);
+        block.get().setBlockEntity(UpgradeCapacityModuleBlockEntity.class, type, null, null);
+        return type;
     }
 
     /** 监控器的方块实体类型。客户端注册渲染器要按类型注册，所以开一个只读取用口。 */
@@ -319,11 +361,7 @@ public final class AEModularCellsRegistries {
             AEBaseBlockEntity.registerBlockEntityItem(type, set.item());
             event.registerBlockEntity(Capabilities.EnergyStorage.BLOCK, type,
                     (blockEntity, side) -> blockEntity.getFeInput(side));
-            // 组件槽对自动化的面：AE2 的导出/输出总线找目标方块就是查这个能力
-            // （上游 StorageExportStrategy 用 Capabilities.ItemHandler.BLOCK）。只进不出、只收存储组件、
-            // 未成型不开门——三条门禁都在 StructureComponentItemHandler 里。
-            event.registerBlockEntity(Capabilities.ItemHandler.BLOCK, type,
-                    (blockEntity, side) -> blockEntity.componentItemHandler());
+            // 储能模块不再有自己的物品库存（升级卡真实存放在升级容量模块里），所以不再暴露物品能力。
             // 网格主机能力：<b>这一条不给就接不上线缆</b>。AE2 只在它自己的类型表上批量注册这个能力
             // （上游 InitCapabilityProviders 遍历 AEBlockEntities.BLOCK_ENTITY_TYPES），第三方必须自己补；
             // 线缆侧走 GridHelper#getNodeHost → 查的就是这个块能力（没有 instanceof 扫描）。
@@ -331,6 +369,11 @@ public final class AEModularCellsRegistries {
             event.registerBlockEntity(AECapabilities.IN_WORLD_GRID_NODE_HOST, type,
                     (blockEntity, context) -> blockEntity);
         }
+        // 升级容量模块：代表物品回填 + FE 面（收到的 FE 原样转交核心，与监控器同口径）。
+        AEBaseBlockEntity.registerBlockEntityItem(UPGRADE_CAPACITY_MODULE_BLOCK_ENTITY.get(),
+                UPGRADE_CAPACITY_MODULE_ITEM.get());
+        event.registerBlockEntity(Capabilities.EnergyStorage.BLOCK, UPGRADE_CAPACITY_MODULE_BLOCK_ENTITY.get(),
+                (blockEntity, side) -> blockEntity.getFeInput(side));
         AEBaseBlockEntity.registerBlockEntityItem(monitorBlockEntity(ENERGY_MONITOR), ENERGY_MONITOR_ITEM.get());
         AEBaseBlockEntity.registerBlockEntityItem(monitorBlockEntity(FLOW_MONITOR), FLOW_MONITOR_ITEM.get());
         AEBaseBlockEntity.registerBlockEntityItem(BLANK_ENERGY_UNIT_BLOCK_ENTITY.get(), BLANK_ENERGY_UNIT_ITEM.get());

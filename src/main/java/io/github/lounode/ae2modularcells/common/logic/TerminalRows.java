@@ -3,87 +3,92 @@ package io.github.lounode.ae2modularcells.common.logic;
 import java.util.List;
 import java.util.function.IntFunction;
 
+import org.jetbrains.annotations.Nullable;
+
 import io.github.lounode.ae2modularcells.common.EnergyCellTier;
-import io.github.lounode.ae2modularcells.common.ModularCellTiers;
 
 /**
- * 模块管理终端里的「行」：一段结构按等级分组排成一张平坦行表。
+ * 终端行表：把「整段结构有哪些可配置的东西」摊成一行一行，给滚动窗口用。
  *
- * <pre>
- * [标题行：模块化基础能量单元]   ← 一档一条：图标、名称、该档模块数、已装配组件数
- * [组件行：12 格存储组件槽]
- * [组件行：12 格存储组件槽]      ← 上一行的 12 格占满（该档已装 12 种以上组件）才延伸出来
- * [标题行：模块化致密能量单元]
- * [组件行：12 格存储组件槽]
- * ...
- * </pre>
+ * <p>行表是幂等的纯函数——同样的输入永远得到同样的行序。服务端按它填窗口内容，客户端按它算本地行表；
+ * 两端必须算出同一张表，否则滚动后槽位会错位。所以两端拿到的是同一组数（储能模块按档计数、升级容量模块数、
+ * 已装升级卡的种类数），构建口径都在这里。</p>
  *
- * <p><b>行表是平坦的、行与行互相独立</b>：标题行与组件行都是普通的一行，各占一条 18px 带。标题行不「绑」在它
- * 下面那条组件行上，屏幕按每一行自己的角色与它在窗口里的位置（首/中/末）去挑带——分组多少、每组几行都能自然
- * 表达，不必为「标题 + 槽」这种固定配对预留位置。</p>
- *
- * <p>分组口径：每个等级一个组（用户口径），组的顺序固定为等级的固定位号顺序（见
- * {@link ModularCellTiers#indexOf}），所以滑动窗口里看到的次序是稳定的——同一档不会因为重算而跳到别处。</p>
- *
- * <p><b>组件行按「已装组件种类数」延伸</b>：一行 12 格，一档装了多少种组件就要多少行，<b>并永远多留一行空位</b>
- * （空档也有一行，否则玩家没地方放第一个组件；恰好装满 12 的整数倍时同理——桶格只接受「空格或同种」，
- * 不提前留出空格就拿不到 `mayPlace`，新种类再也放不进去）。于是行表不只取决于结构，还取决于组件内容——
- * 组件一变行表就可能变，调用方的缓存必须按内容失效，不能只挂结构账目。</p>
- *
- * <p>只算行、不看世界：调用方给两个「按固定位号索引」的函数（这一档有几块、这一档装了几种组件），本类只负责
- * 分组与切块，所以它能单独读懂、也能单独验。</p>
+ * <p>行序：</p>
+ * <ol>
+ *   <li><b>升级容量模块组</b>（只要有至少一块才出现）：一条标题行 {@link #upgradeTitle()}，随后是若干聚合卡槽行
+ *       {@link #upgradeSlots(int)}。每行 {@value #SLOTS_PER_ROW} 格；一格一种已装升级卡（相同卡聚合计数），
+ *       行数按已装卡的<b>种类数</b>延伸，至少一行（空表也留一行给玩家装第一张卡）。</li>
+ *   <li><b>储能模块各档标题行</b>（只出现结构里实际有的档）：{@link #title(EnergyCellTier)}。储能模块不再有
+ *       自己的组件槽，所以标题行后面没有槽位行。</li>
+ * </ol>
  */
 public final class TerminalRows {
 
-    /** 一条组件行的格数：贴图里那条带就是 12 格等距（18px 一格），现在整行都作组件槽。 */
+    /** 每个聚合行能放的槽位数（12 格，与界面一行 12 个组件格一致）。 */
     public static final int SLOTS_PER_ROW = 12;
+
+    /**
+     * 行表里的一行。
+     *
+     * @param tier      这一行属于哪一档储能模块；{@code null} 表示升级容量模块组（与档位无关）
+     * @param title     是标题行（显示图标与文案，不画槽位）还是槽位行
+     * @param firstKind 槽位行的起始种类下标（第 {@code column} 格对应种类 {@code firstKind + column}）
+     */
+    public record Row(@Nullable EnergyCellTier tier, boolean title, int firstKind) {
+
+        /** 是不是升级容量模块组（{@link #tier()} 为 null 的那一组）。 */
+        public boolean isUpgradeGroup() {
+            return this.tier == null;
+        }
+
+        /** 某一档的标题行。 */
+        public static Row title(EnergyCellTier tier) {
+            return new Row(tier, true, 0);
+        }
+
+        /** 某一档的槽位行（储能模块已无组件槽，保留工厂给外部/旧调用口径，界面不再为它排槽）。 */
+        public static Row slots(EnergyCellTier tier, int firstKind) {
+            return new Row(tier, false, firstKind);
+        }
+
+        /** 升级容量模块组的标题行。 */
+        public static Row upgradeTitle() {
+            return new Row(null, true, 0);
+        }
+
+        /** 升级容量模块组的聚合槽位行。 */
+        public static Row upgradeSlots(int firstKind) {
+            return new Row(null, false, firstKind);
+        }
+    }
 
     private TerminalRows() {
     }
 
     /**
-     * 行表里的一行。
+     * 组一张行表（先清空 {@code out}）。
      *
-     * @param tier      这一行属于哪一档
-     * @param title     {@code true} = 标题行（带一个等级图标，没有组件格）；{@code false} = 组件行
-     * @param firstKind 组件行：本行第 1 格对应该档第<b>几</b>种组件（从 0 数；标题行恒为 0）。格子与类型的
-     *                  对应关系全在这一个数上——一行 12 格，第 2 行就从第 12 种接下去
+     * @param moduleCounts     按「等级在注册表里的下标」给储能模块数；越界或负数当 0
+     * @param upgradeModules   结构里的升级容量模块方块数（0 表示不排升级组）
+     * @param upgradeCardKinds 已装升级卡的种类数（决定升级组后面排几行聚合槽）
+     * @param out              输出列表
      */
-    public record Row(EnergyCellTier tier, boolean title, int firstKind) {
-
-        public static Row title(EnergyCellTier tier) {
-            return new Row(tier, true, 0);
-        }
-
-        public static Row slots(EnergyCellTier tier, int firstKind) {
-            return new Row(tier, false, firstKind);
-        }
-    }
-
-    /**
-     * 按等级分组排出整张行表。
-     *
-     * @param moduleCounts 每个等级（按固定位号索引）有多少块；{@code <= 0} 表示这一段里没有这一档，整组不出现
-     * @param kindsAt      每个等级（按固定位号索引）已装了<b>几种</b>存储组件（同种算一种，与件数无关）
-     * @param out          行表输出（会先清空）
-     */
-    public static void build(IntFunction<Integer> moduleCounts, IntFunction<Integer> kindsAt, List<Row> out) {
+    public static void build(IntFunction<Integer> moduleCounts, int upgradeModules, int upgradeCardKinds,
+            List<Row> out) {
         out.clear();
-        var tiers = ModularCellTiers.all();
-        for (int index = 0; index < tiers.size(); index++) {
-            Integer modules = moduleCounts.apply(index);
-            if (modules == null || modules <= 0) {
-                continue;
-            }
-            var tier = tiers.get(index);
-            out.add(Row.title(tier));
-            Integer kindsValue = kindsAt.apply(index);
-            int kinds = kindsValue == null ? 0 : Math.max(0, kindsValue);
-            // 向上取整后再多留一行：桶格只接受「空格或同种」（见终端菜单的 ComponentBucketSlot#mayPlace），
-            // 恰好装满 12 格时若不延伸，该档就再也放不进新种类——拖拽、左键、shift 快移全被 mayPlace 挡掉。
-            int lines = kinds / SLOTS_PER_ROW + 1;
+        if (upgradeModules > 0) {
+            out.add(Row.upgradeTitle());
+            int lines = Math.max(0, upgradeCardKinds) / SLOTS_PER_ROW + 1;
             for (int line = 0; line < lines; line++) {
-                out.add(Row.slots(tier, line * SLOTS_PER_ROW));
+                out.add(Row.upgradeSlots(line * SLOTS_PER_ROW));
+            }
+        }
+        var tiers = io.github.lounode.ae2modularcells.common.ModularCellTiers.all();
+        for (int index = 0; index < tiers.size(); index++) {
+            Integer count = moduleCounts.apply(index);
+            if (count != null && count > 0) {
+                out.add(Row.title(tiers.get(index)));
             }
         }
     }

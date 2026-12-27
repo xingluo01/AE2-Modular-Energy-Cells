@@ -1,0 +1,10 @@
+{
+  "variants": {
+    "formed=false": {
+      "model": "ae2modularcells:block/upgrade_capacity_module"
+    },
+    "formed=true": {
+      "model": "ae2modularcells:block/upgrade_capacity_module"
+    }
+  }
+}

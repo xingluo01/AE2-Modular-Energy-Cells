@@ -1,7 +1,6 @@
 package io.github.lounode.ae2modularcells.common.block.entity;
 
 import java.util.ArrayList;
-import java.util.Arrays;
 import java.util.EnumSet;
 import java.util.HashSet;
 import java.util.List;
@@ -23,7 +22,6 @@ import net.minecraft.world.level.block.entity.BlockEntityType;
 import net.minecraft.world.level.block.state.BlockState;
 import net.neoforged.neoforge.energy.IEnergyStorage;
 import net.neoforged.neoforge.event.tick.ServerTickEvent;
-import net.neoforged.neoforge.items.IItemHandler;
 import net.neoforged.neoforge.client.model.data.ModelData;
 
 import appeng.api.config.Actionable;
@@ -39,14 +37,14 @@ import appeng.util.inv.InternalInventoryHost;
 import io.github.lounode.ae2modularcells.common.EnergyCellTier;
 import io.github.lounode.ae2modularcells.common.ModularCellConstants;
 import io.github.lounode.ae2modularcells.common.ModularCellTiers;
-import io.github.lounode.ae2modularcells.common.StorageComponents;
+import io.github.lounode.ae2modularcells.common.UpgradeCards;
+import io.github.lounode.ae2modularcells.common.UpgradeTotals;
 import io.github.lounode.ae2modularcells.common.block.EnergyCellModuleBlock;
-import io.github.lounode.ae2modularcells.common.block.StructurePart;
 import io.github.lounode.ae2modularcells.common.block.MonitorBlock;
+import io.github.lounode.ae2modularcells.common.block.StructurePart;
+import io.github.lounode.ae2modularcells.common.block.UpgradeCapacityModuleBlock;
 import io.github.lounode.ae2modularcells.common.block.entity.MonitorBlockEntity;
-import io.github.lounode.ae2modularcells.common.ComponentGain;
 import io.github.lounode.ae2modularcells.common.energy.InsertOnlyEnergyStorage;
-import io.github.lounode.ae2modularcells.common.inventory.StructureComponentItemHandler;
 import io.github.lounode.ae2modularcells.common.logic.CellMath;
 import io.github.lounode.ae2modularcells.common.logic.MultiblockScanner;
 import io.github.lounode.ae2modularcells.common.logic.StructureStats;
@@ -74,9 +72,6 @@ public class EnergyCellModuleBlockEntity extends AENetworkedPoweredBlockEntity
 
     private static final Logger LOG = LoggerFactory.getLogger(EnergyCellModuleBlockEntity.class);
 
-    /** 组件槽里放的东西（§2.2）。尺寸按等级 1 / 2 / 3。 */
-    private final AppEngInternalInventory components;
-
     /** 等级在构造时钉住：它由方块决定，方块实体一旦建成就不会再变。 */
     private final EnergyCellTier tier;
 
@@ -101,22 +96,10 @@ public class EnergyCellModuleBlockEntity extends AENetworkedPoweredBlockEntity
     private StructureStats rowCacheStats;
 
     /**
-     * 整段成员的缓存（与 {@link #rowCache} 同寿命）。
-     *
-     * <p>为什么需要：整段组件槽视图（{@link StructureComponentItemHandler}）会被导出总线在**同一次推送里**
-     * 反复问「第几个槽在哪」，而成员列表要逐块 {@code getBlockEntity}（上界 4096）。成员表与行表一样是
-     * 结构级稳定的量，所以在核心上缓一份、结构一变就作废，代价从「每次推送扫一遍」降到「每次结构变更扫一遍」。</p>
+     * 整段成员的缓存（与 {@link #rowCache} 同寿命）：按布局遍历序存所有储能模块的方块实体。
      */
     @Nullable
     private List<EnergyCellModuleBlockEntity> memberCache;
-
-    /**
-     * 本块自己的容量与速率贡献（单块口径）。
-     *
-     * <p>组件变化走轻路径时靠它算差值：光看 {@code ownStats} 不行——核心那一份装的是**整段**账目。
-     * 结构变更时由 {@link #applyStructureRef} 重写。</p>
-     */
-    private CellMath.ModuleGains ownGains;
 
     /** 这一段的监控器位置（只在核心上缓存，结构重算时作废）：网格 tick 只给它们推读数。 */
     @Nullable
@@ -136,9 +119,6 @@ public class EnergyCellModuleBlockEntity extends AENetworkedPoweredBlockEntity
      * <p>为什么不用 {@link #setRemoved()}：那会提前销毁网格节点，而这一 tick 里还有别的代码在用这个 BE。</p>
      */
     private boolean beingRemoved;
-
-    /** 逐块汇总时复用的暂存数组（组件贡献），见 {@link #componentGainsScratch()}。 */
-    private final ComponentGain[] gainScratch = new ComponentGain[ModularCellConstants.maxComponentSlots()];
 
     /**
      * 只进不出的 FE 面（懒建）。能力注册拿到的是它，不是 AE2 自己那份适配器。
@@ -232,97 +212,121 @@ public class EnergyCellModuleBlockEntity extends AENetworkedPoweredBlockEntity
                 appeng.api.networking.GridFlags.REQUIRE_CHANNEL)
                 .addService(appeng.api.networking.IGridMultiblock.class, (appeng.api.networking.IGridMultiblock) this::getMultiblockNodes);
         this.tier = requireTier(state);
-        // host 不能省：AppEngInternalInventory 只有在有 host 时才会调 saveChangedInventory，
-        // 而「方块实体被打上脏标记」就是这么来的。不传 host 时，组件槽里的改动会不会被存档取决于
-        // rebuildStructure() 是否碰巧改了账目——改了才 setChanged，没改就静默丢掉（退游戏后组件消失）。
-        // 组件槽一个槽只放一件：容量折扣按「插了几件」算，堆叠会让公式失去意义。
-        this.components = new AppEngInternalInventory(this, tier.componentSlots(), 1);
-        this.ownStats = StructureStats.single(tier, new ComponentGain[0]);
-        // 本块自己的贡献（单块口径）：组件变化时靠它算差值，见 refreshComponentGains。
-        recomputeOwnGains();
+        this.ownStats = StructureStats.single(tier);
         // 构造期先按「未成型」登记：网格只在入网那一刻按这个旗标登记存储节点，旗标晚一步翻就摘不掉
         // （见 onReady 上方那段）。真正的值由 onReady 与结构变更时的 afterStructureReferenceChanged 重设。
         setInternalPublicPowerStorage(false);
     }
 
-    // ---- 组件槽：库存事件 ----
+    // ---- 升级卡 ----
 
-    /** 组件变了：只重算本块的贡献，**不重扫结构**（组件不改成员集合）。 */
+    /**
+     * 储能模块不再有自己的物品库存：升级卡真实地存在各块升级容量模块里，核心重算结构时逐块读出来汇总。
+     * 这里返回空库存（父类据此决定掉落 / 存档 / 拆解时追加什么）。
+     */
+    @Override
+    public InternalInventory getInternalInventory() {
+        return InternalInventory.empty();
+    }
+
+    /** 不再有本地库存事件（卡的变化发生在升级容量模块上，由那一侧触发重扫）。 */
     @Override
     public void onChangeInventory(AppEngInternalInventory inv, int slot) {
-        if (!this.loading) {
-            refreshComponentGains();
-        }
     }
 
-    /**
-     * 组件变化的轻路径：重算本块的容量与速率贡献，把差值并进核心的账目。
-     *
-     * <p><b>这条路绝不能重扫结构</b>：一次 16³ 的检测要从起点洪泛四千多块、每块问六个邻居（两万多步），
-     * 而组件变化是高频动作——输出/输入总线一次搬一组就是 64 件，每件都会走到这里。原先这条路径调的是
-     * {@link #rebuildStructure()}（注释还写着「组件变了就是一次结构变更」），于是「搬一组组件」就变成
-     * 64 次全结构扫描 + 64 次成员表重建，16³ 下直接把服务端 tick 拖死。</p>
-     *
-     * <p>组件真正改变的只有两样：这一块的 {@code D} 与 {@code D_v}。边长、等级掩码、两个上限之和（只跟方块
-     * 有关）都不动，所以账目可以按差值平移（见 {@link StructureStats#plusGains}），不必重算。</p>
-     *
-     * <p>核心不在场（区块未加载）时什么都不做：账目暂时偏旧，要到下一次结构变更、或核心区块重新加载时那趟
-     * 校准重扫（见 {@code onReady} 末尾）才重算对。组件本身已经落在槽里、也照常落盘，不会丢。</p>
-     */
-    private void refreshComponentGains() {
-        var level = this.level;
-        if (level == null || level.isClientSide()) {
-            return;
-        }
-        var before = this.ownGains;
-        recomputeOwnGains();
-        var after = this.ownGains;
-        long capacityDelta = after.capacity() - before.capacity();
-        long rateDelta = after.transfer() - before.transfer();
-        if (capacityDelta == 0L && rateDelta == 0L) {
-            return;
-        }
-        var core = resolveCore();
-        if (core == null) {
-            return;
-        }
-        core.applyGainsDelta(capacityDelta, rateDelta);
-        if (core != this) {
-            // 本块那份「单块账目」也要跟上：未成型、或将来核心不在场时，它就是这一段的账目。
-            this.ownStats = this.ownStats.plusGains(capacityDelta, rateDelta);
-        }
-    }
-
-    /**
-     * 重算本块自己的贡献（单块口径，见 {@link #ownGains}）。
-     *
-     * <p><b>四处必须调</b>：构造、**读档**、退化为独立元件、跨块参考重写（{@link #applyStructureRef}），
-     * 外加组件变化本身。读档那处尤其不能漏——组件是从 NBT 恢复的，而本字段在构造那一刻还是空的，漏了就会
-     * 把「整块贡献」当成差值并进账目（组件变化走差值累加，基准错了会一路错下去）。</p>
-     */
-    private void recomputeOwnGains() {
-        this.ownGains = CellMath.moduleGains(this.tier, componentGainsScratch());
-    }
-
-    /**
-     * 把某一块的贡献差值并进本块手里的账目（组件变化专用，见 {@link #refreshComponentGains}）。
-     *
-     * <p>只有核心会收到这个调用。它故意不动 {@code memberCache}：成员集合没变，而那一份正是槽位摊平
-     * （{@code StructureComponentItemHandler}）的缓存键——作废它就会把每次插入拖回「重建一万两千项」。</p>
-     */
-    private void applyGainsDelta(long capacityDelta, long rateDelta) {
-        this.ownStats = this.ownStats.plusGains(capacityDelta, rateDelta);
-        // 容量变了，父类那个夹取上限要跟着走，否则存量会被 setStored 静默夹到旧值。
-        setInternalMaxPower((double) this.ownStats.totalCapacity());
-        // 行表按「每档几种组件」延伸，组件一变行数就可能变，所以这份缓存要作废（成员表不受影响）。
-        this.rowCache = null;
-        setChanged();
-    }
-
-    /** 库存的任何改动都要落盘：这一条以前是暗的（靠重建结构顺带 setChanged），现在钉死在接口上。 */
+    /** 同上：储能模块没有要落盘的库存。 */
     @Override
     public void saveChangedInventory(AppEngInternalInventory inv) {
-        setChanged();
+    }
+
+    /** 一次重型「把升级卡装进结构」的结果：失败 / 装进空槽 / 顶替掉一张旧卡。 */
+    public record UpgradeInstallResult(boolean success, ItemStack replaced) {
+        public static UpgradeInstallResult failed() {
+            return new UpgradeInstallResult(false, ItemStack.EMPTY);
+        }
+    }
+
+    /**
+     * 把手里的升级卡装进本段结构的升级容量模块（储能模块 Shift + 右键的落点）。
+     *
+     * <p>口径：先找空槽；没有空槽时，只有「同类别里更高的那一级」才允许顶替低一级的卡
+     * （AE2 能源卡 → MEGA 高级能源卡、超容卡 → 高级超容卡），换下来的旧卡交还给调用方处理。
+     * 需要结构已成型；找不到可装的升级容量模块时返回失败。</p>
+     */
+    public UpgradeInstallResult installUpgradeCard(ItemStack held) {
+        var kind = UpgradeCards.kindOf(held);
+        if (kind == null || !isFormed()) {
+            return UpgradeInstallResult.failed();
+        }
+        var modules = structureUpgradeModules();
+        if (modules.isEmpty()) {
+            return UpgradeInstallResult.failed();
+        }
+        for (var module : modules) {
+            if (module.isEmpty() && module.insertCard(held)) {
+                held.shrink(1);
+                return new UpgradeInstallResult(true, ItemStack.EMPTY);
+            }
+        }
+        UpgradeCards.Kind lower = switch (kind) {
+            case GREATER_ENERGY -> UpgradeCards.Kind.ENERGY;
+            case ADVANCED_SUPER_CAPACITY -> UpgradeCards.Kind.SUPER_CAPACITY;
+            default -> null;
+        };
+        if (lower == null) {
+            return UpgradeInstallResult.failed();
+        }
+        for (var module : modules) {
+            if (UpgradeCards.kindOf(module.card()) == lower) {
+                var removed = module.takeCard();
+                if (module.insertCard(held)) {
+                    held.shrink(1);
+                    return new UpgradeInstallResult(true, removed);
+                }
+                // 极小概率放不回去：把旧卡退回原槽（新卡没被吞）。
+                module.insertCard(removed);
+                break;
+            }
+        }
+        return UpgradeInstallResult.failed();
+    }
+
+    /**
+     * 结构里所有升级容量模块的方块实体，按布局遍历序（与成员缓存同序）。
+     *
+     * <p>每次现扫布局（上界 4096 次 {@code getBlockEntity}）：调用点在终端装卡、拆卡与 Shift 右键，属于
+     * 低频交互，不值得再维护一份会过期的缓存。</p>
+     */
+    public List<UpgradeCapacityModuleBlockEntity> structureUpgradeModules() {
+        var level = this.level;
+        if (level == null || this.structureOrigin == null) {
+            return List.of();
+        }
+        List<UpgradeCapacityModuleBlockEntity> out = new ArrayList<>();
+        int span = this.ownStats.side();
+        for (int dx = 0; dx < span; dx++) {
+            for (int dy = 0; dy < span; dy++) {
+                for (int dz = 0; dz < span; dz++) {
+                    if (level.getBlockEntity(this.structureOrigin.offset(dx, dy, dz)) instanceof UpgradeCapacityModuleBlockEntity module) {
+                        out.add(module);
+                    }
+                }
+            }
+        }
+        return out;
+    }
+
+    /** 结构里升级容量模块的方块数（不建列表）。 */
+    public int upgradeModuleCount() {
+        return this.ownStats.upgradeModules();
+    }
+
+    /**
+     * 是否「自以为」属于某个成型结构（只看自己的核心引用，不问核心是否加载）。
+     * 核心不在场时用于乐观放行暴露面与读档自愈。
+     */
+    public boolean isPartOfFormedStructure() {
+        return this.corePos != null;
     }
 
     @Override
@@ -625,82 +629,6 @@ public class EnergyCellModuleBlockEntity extends AENetworkedPoweredBlockEntity
     }
 
     /**
-     * 组件槽对自动化（导出/输出总线、ME 接口）的可写面：<b>整段结构</b>的视图。
-     *
-     * <p><b>只进不出</b>，且只在成型后开口：组件槽是装上去就算账的配置位，不是库存；未成型时 GUI 打不开，
-     * 此时还能被塞东西就会出现「东西进去了但玩家管不了」。门禁与 GUI 一致（{@link StorageComponents#isComponent}）。</p>
-     *
-     * <p>为什么是整段而不是「这一块自己的槽」：AE2 的导出/输出总线把目标钉在贴着的那一块上且长期缓存，
-     * 只暴露一块会让「这块满了」变成「怎么都塞不进去」。详见 {@link StructureComponentItemHandler}。</p>
-     */
-    public IItemHandler componentItemHandler() {
-        return new StructureComponentItemHandler(this);
-    }
-
-    /**
-     * 这一块的组件槽数（1 / 2 / 3，由等级决定）。整段视图要用它摊平下标。
-     */
-    public int componentSlotCount() {
-        return this.components.size();
-    }
-
-    /** 这一块第 {@code localSlot} 个组件槽里的东西；越界给空。 */
-    public ItemStack componentStack(int localSlot) {
-        return localSlot >= 0 && localSlot < this.components.size() ? this.components.getStackInSlot(localSlot)
-                : ItemStack.EMPTY;
-    }
-
-    /**
-     * 往这一块的第 {@code localSlot} 个组件槽插一件（自动化用）。
-     *
-     * <p>门禁与 GUI、与 Shift 手势一致：只收存储组件、且这一段得是成型的结构。返回剩余量（插不进就原样退回）。</p>
-     */
-    public ItemStack insertComponent(int localSlot, ItemStack stack, boolean simulate) {
-        if (stack.isEmpty() || localSlot < 0 || localSlot >= this.components.size()) {
-            return stack;
-        }
-        if (!isPartOfFormedStructure() || !StorageComponents.isComponent(stack)) {
-            return stack;
-        }
-        return this.components.insertItem(localSlot, stack, simulate);
-    }
-
-    /** 这一块的某个组件槽收不收这件东西（总线会用 {@code isItemValid} 做预判）。 */
-    public boolean isComponentSlotAcceptable(int localSlot, ItemStack stack) {
-        if (stack.isEmpty() || localSlot < 0 || localSlot >= this.components.size()) {
-            return false;
-        }
-        return isPartOfFormedStructure() && StorageComponents.isComponent(stack);
-    }
-
-    /**
-     * 这一块属于一段<b>成型结构</b>吗。
-     *
-     * <p>与 {@link #isFormed()} 分开：后者要求「核心当下拿得到」（会走核心区块），用于开屏与手势；
-     * 自动化这条路上，非核心块在核心区块未加载时不该因此被判定为「没成型」——它照样是自己那一段的一员，
-     * 写的是本块的槽。（否则总线会时灵时不灵，而玩家看不出为什么。）</p>
-     */
-    private boolean isPartOfFormedStructure() {
-        if (this.corePos != null) {
-            return true;
-        }
-        return this.structureOrigin != null && this.ownStats.side() > 1;
-    }
-
-    /**
-     * 组件槽交给父类保管：
-     *
-     * <p>{@code AEBaseInvBlockEntity} 已经用这个方法把库存的存、读、掉落、清空都包了（NBT 键是
-     * {@code inv}）。自己再写一遍就是两份实现——而两份实现迟早会分叉。</p>
-     *
-     * <p>取名与 {@code BlockEntity#components}（数据组件表）冲突，方法名只能叫这个。</p>
-     */
-    @Override
-    public InternalInventory getInternalInventory() {
-        return this.components;
-    }
-
-    /**
      * 这一块的 GUI 该显示的账目。
      *
      * <p>核心不在场（区块未加载、或它已被拆）时退化为「单块」——显示一个偏小的数总好过整屏报错。</p>
@@ -710,9 +638,8 @@ public class EnergyCellModuleBlockEntity extends AENetworkedPoweredBlockEntity
             return this.ownStats;
         }
         var core = resolveCore();
-        return core != null ? core.ownStats : StructureStats.single(tier, componentGainsScratch());
+        return core != null ? core.ownStats : StructureStats.single(tier);
     }
-
     /**
      * 这一块所在的段是不是已经成型。
      *
@@ -1298,6 +1225,9 @@ public class EnergyCellModuleBlockEntity extends AENetworkedPoweredBlockEntity
                 // 监控器也要抹掉核心引用：不抹的话结构解散后它还存着一个已被拆的坐标，
                 // 而那个坐标会跟着存档一起落盘（下一轮它要拿这个引用读整段账目）。
                 monitor.setCorePos(null);
+            } else if (core.level.getBlockEntity(cursor) instanceof UpgradeCapacityModuleBlockEntity upgrade) {
+                // 升级容量模块同理：解散后它不再属于任何结构，槽里的卡原地保留（不该吞玩家的卡）。
+                upgrade.setCorePos(null);
             }
         }
         becomeStandalone();
@@ -1305,8 +1235,7 @@ public class EnergyCellModuleBlockEntity extends AENetworkedPoweredBlockEntity
 
     /** 退化为独立元件：自己就是核心，账目按自己槽里的组件算。 */
     private void becomeStandalone() {
-        var single = StructureStats.single(tier, componentGainsScratch());
-        recomputeOwnGains();
+        var single = StructureStats.single(tier);
         boolean wasCore = isCore();
         boolean changed = this.corePos != null || this.structureOrigin != null || !this.ownStats.equals(single);
         if (changed) {
@@ -1387,10 +1316,17 @@ public class EnergyCellModuleBlockEntity extends AENetworkedPoweredBlockEntity
         int count = layout.moduleCount();
         var cursor = new BlockPos.MutableBlockPos();
 
-        long capacity = 0L;
+        long baseCapacity = 0L;
         long rate = 0L;
         long rateCap = 0L;
         long inputCap = 0L;
+        // 升级统计：储能模块数 s、升级容量模块数，以及四类升级卡张数（超容卡的生效张数由 UpgradeTotals 算）。
+        int storageModules = 0;
+        int upgradeModules = 0;
+        int energyCards = 0;
+        int greaterEnergyCards = 0;
+        int superCards = 0;
+        int advancedSuperCards = 0;
         // 混等级：每块按自己那一档算 D、D_v 与自己的两个上限，整段就是逐块求和（上限也是提供量之和，
         // 不是「某一档的固定值」）。整段的「代表等级」取出现过的最高档，只用于界面文案。
         // 核心取「布局顺序里的第一块储能模块」，不再固定成最小角那一块。
@@ -1427,10 +1363,27 @@ public class EnergyCellModuleBlockEntity extends AENetworkedPoweredBlockEntity
         for (int index = 0; index < count; index++) {
             layout.modulePos(index, cursor);
             if (!(level.getBlockEntity(cursor) instanceof EnergyCellModuleBlockEntity module)) {
-                // 不是储能模块的两种情形要分开处理：
-                // ① 监控器等结构件：合法成员，不贡献容量与速率（不求和），继续往下看；
-                // ② 本该是模块的方块却拿不到方块实体（区块刚卸、正在变化）：整轮回作废，
+                // 不是储能模块的三种情形：
+                // ① 升级容量模块：合法成员，把槽里的卡计入升级统计（卡真实地存在这一块里）；
+                // ② 监控器等结构件：合法成员，不贡献容量与速率（不求和），继续往下看；
+                // ③ 本该是结构件却拿不到方块实体（区块刚卸、正在变化）：整轮回作废，
                 //    否则会写出一份「少了某一块」的账目。
+                if (level.getBlockState(cursor).getBlock() instanceof UpgradeCapacityModuleBlock) {
+                    if (!(level.getBlockEntity(cursor) instanceof UpgradeCapacityModuleBlockEntity upgradeHolder)) {
+                        return;
+                    }
+                    upgradeModules++;
+                    var cardKind = UpgradeCards.kindOf(upgradeHolder.card());
+                    if (cardKind != null) {
+                        switch (cardKind) {
+                            case ENERGY -> energyCards++;
+                            case GREATER_ENERGY -> greaterEnergyCards++;
+                            case SUPER_CAPACITY -> superCards++;
+                            case ADVANCED_SUPER_CAPACITY -> advancedSuperCards++;
+                        }
+                    }
+                    continue;
+                }
                 if (!(level.getBlockState(cursor).getBlock() instanceof StructurePart)
                         || level.getBlockState(cursor).getBlock() instanceof EnergyCellModuleBlock) {
                     return;
@@ -1441,11 +1394,11 @@ public class EnergyCellModuleBlockEntity extends AENetworkedPoweredBlockEntity
                 carried += module.localStoredEnergy();
                 newcomers++;
             }
+            storageModules++;
             var moduleTier = module.tier();
-            // 一次算出这一块的容量与速率：两者共用同一个「插了几个组件」计数（见 CellMath#moduleGains）。
-            var gains = CellMath.moduleGains(moduleTier, module.componentGainsScratch());
-            capacity += gains.capacity();
-            rate += gains.transfer();
+            // 基础容量与速率逐块求和：储能模块不再有自己的组件槽，升级卡统一由升级容量模块提供。
+            baseCapacity += moduleTier.baseCapacity();
+            rate += moduleTier.baseTransferRate();
             rateCap += moduleTier.maxTransferRate();
             inputCap += moduleTier.maxInputRate();
             tierMask |= StructureStats.tierBit(moduleTier);
@@ -1453,7 +1406,10 @@ public class EnergyCellModuleBlockEntity extends AENetworkedPoweredBlockEntity
                 capTier = moduleTier;
             }
         }
-        var stats = StructureStats.of(capTier, tierMask, layout.side(), capacity, rate, rateCap, inputCap);
+        var upgrades = new UpgradeTotals(storageModules, upgradeModules, energyCards, greaterEnergyCards, superCards,
+                advancedSuperCards);
+        long capacity = CellMath.totalCapacity(baseCapacity, upgrades);
+        var stats = StructureStats.of(capTier, tierMask, layout.side(), capacity, rate, rateCap, inputCap, upgrades);
 
         for (int index = 0; index < count; index++) {
             layout.modulePos(index, cursor);
@@ -1471,6 +1427,9 @@ public class EnergyCellModuleBlockEntity extends AENetworkedPoweredBlockEntity
                 // 监控器也是结构成员（参与成型与几何），但不储能、不分担账目，只需要知道「我的核心在哪」
                 // 以便正面读到整段的储能与流量。
                 monitor.setCorePos(corePos);
+            } else if (level.getBlockEntity(cursor) instanceof UpgradeCapacityModuleBlockEntity upgrade) {
+                // 升级容量模块同理：只记核心位置与成型态，槽里的卡由核心重算时读取。
+                upgrade.setCorePos(corePos);
             }
         }
     }
@@ -1537,9 +1496,7 @@ public class EnergyCellModuleBlockEntity extends AENetworkedPoweredBlockEntity
         boolean wasCore = isCore();
         BlockPos newCorePos = isCore ? null : corePos;
         BlockPos newOrigin = isCore ? origin : null;
-        var newStats = isCore ? stats : StructureStats.single(tier, componentGainsScratch());
-        // 单块贡献缓存：组件轻路径（refreshComponentGains）算差值要用。
-        recomputeOwnGains();
+        var newStats = isCore ? stats : StructureStats.single(tier);
 
         // 行表缓存无条件作废（包括下面提前 return 的那条路径）：
         // 缓存键是账目快照，而“把两块方块的等级互换”这类改动可能让总容量/速率/边长/掩码恰好不变，
@@ -1672,112 +1629,16 @@ public class EnergyCellModuleBlockEntity extends AENetworkedPoweredBlockEntity
         return core.memberCache;
     }
 
-    /** 一次组件装入/替换的结果：有没有动手，以及被换下来的那一件（装入时为空）。 */
-    public record InstallResult(boolean changed, ItemStack replaced) {
-
-        static InstallResult inserted() {
-            return new InstallResult(true, ItemStack.EMPTY);
-        }
-
-        static InstallResult replaced(ItemStack old) {
-            return new InstallResult(true, old);
-        }
-    }
-
     /**
-     * 整段里找一个能下手的组件槽，把手上的组件装进去或换出来。
+     * 整段的行表：升级容量模块一组（标题行 + 按已装升级卡种类数延伸的聚合行），外加每档储能模块一条标题行。
+     * 行结构见 {@link TerminalRows}。
      *
-     * <p>优先级（与需求一致）：<b>先填空槽</b>，没有空槽再找<b>同种、更低档</b>的组件换掉，最后才找
-     * <b>另一种、同档</b>的组件。前两轮都按 {@link #structureModules()} 的顺序（从核心起），所以同一段结构里
-     * 反复用这个手势，换掉的是「排在最前面」的那一件，行为可预测。</p>
-     *
-     * <p>要求结构成型：未成型时组件按块各算各的，整段扫描本就无意义（与 GUI 打不开同口径）。
-     * 返回 {@code null} 表示「没动手」，调用方据此给玩家一句提示。</p>
-     */
-    @Nullable
-    public InstallResult installComponent(ItemStack held) {
-        if (held.isEmpty() || !isFormed()) {
-            return null;
-        }
-        long heldMagnitude = StorageComponents.magnitudeOf(held);
-        if (heldMagnitude <= 0L) {
-            // 认不出量级就不动：没有标尺就无法判断「更低档」与「同档另一种」。
-            return null;
-        }
-        boolean heldIsCapacity = StorageComponents.isCapacityComponent(held);
-        var modules = structureModules();
-
-        // 第一轮：空槽直接装。
-        for (var module : modules) {
-            int slots = module.components.size();
-            for (int slot = 0; slot < slots; slot++) {
-                if (module.components.getStackInSlot(slot).isEmpty()) {
-                    module.components.setItemDirect(slot, held.copyWithCount(1));
-                    return InstallResult.inserted();
-                }
-            }
-        }
-
-        // 第二轮：同种、更低档（多件低档时取排在最前面的那一件）。标尺是组件自己的数值，不是档位枚举的序号
-        // ——后者会把「数值对不上内置表」的组件（配置新增的、或将来其他模组的档位）挡在手势之外。
-        var lower = findSlot(modules, heldIsCapacity, currentMagnitude -> currentMagnitude < heldMagnitude);
-        if (lower != null) {
-            var old = lower.module().components.getStackInSlot(lower.slot());
-            lower.module().components.setItemDirect(lower.slot(), held.copyWithCount(1));
-            return InstallResult.replaced(old);
-        }
-
-        // 第三轮：另一种类、同档（容量组件换能量组件，反过来也一样）。
-        var otherKindSameTier = findSlot(modules, !heldIsCapacity, currentMagnitude -> currentMagnitude == heldMagnitude);
-        if (otherKindSameTier != null) {
-            var old = otherKindSameTier.module().components.getStackInSlot(otherKindSameTier.slot());
-            otherKindSameTier.module().components.setItemDirect(otherKindSameTier.slot(), held.copyWithCount(1));
-            return InstallResult.replaced(old);
-        }
-
-        return null;
-    }
-
-    /** 找到的槽：哪一块的哪一个槽。 */
-    private record FoundSlot(EnergyCellModuleBlockEntity module, int slot) {
-    }
-
-    /**
-     * 在整段里找第一个满足条件的槽。
-     *
-     * @param capacityKind     true 表示只看容量类组件
-     * @param magnitudeMatches 该槽里现有组件的<b>量级</b>（见 {@link StorageComponents#magnitudeOf}）要满足的条件
-     */
-    @Nullable
-    private static FoundSlot findSlot(List<EnergyCellModuleBlockEntity> modules, boolean capacityKind,
-            java.util.function.LongPredicate magnitudeMatches) {
-        for (var module : modules) {
-            int slots = module.components.size();
-            for (int slot = 0; slot < slots; slot++) {
-                var current = module.components.getStackInSlot(slot);
-                if (current.isEmpty() || StorageComponents.isCapacityComponent(current) != capacityKind) {
-                    continue;
-                }
-                long currentMagnitude = StorageComponents.magnitudeOf(current);
-                if (currentMagnitude > 0L && magnitudeMatches.test(currentMagnitude)) {
-                    return new FoundSlot(module, slot);
-                }
-            }
-        }
-        return null;
-    }
-
-    /**
-     * 整段的行表（每档一条标题行 + 若干组件行，行数按该档的组件种类数延伸），见 {@link TerminalRows}。
-     *
-     * <p>缓存到「账目快照」上：行表取决于哪一块是哪一档、以及每档装了几种组件，而这两样都不会比账目变得更频
-     * ——结构或组件一变，账目快照就换了一份新的（{@link StructureStats#equals}，各块的组件增益就在里面），
-     * 缓存自然失效。重算一次要逐块读方块状态与组件槽，而滚动窗口每帧都可能问它，所以不能每次都现算。</p>
+     * <p>缓存到「账目快照」上：行表取决于哪一块是哪一档、升级模块数、已装卡的种类数，而升级统计就在
+     * {@link StructureStats#upgrades()} 里（卡一变账目快照就变），缓存自然失效。</p>
      */
     public List<TerminalRows.Row> rows() {
         var core = resolveCore();
-        // 「配了核心却拿不到」（区块未加载）时拿自己顶替算出来的一张临时表：不写缓存——
-        // 写进去就会把自己那两行当成整段的表，等核心回来之前谁都拿不到真表。
+        // 「配了核心却拿不到」（区块未加载）时拿自己顶替算出来的一张临时表：不写缓存。
         boolean degraded = core == null;
         if (core == null) {
             core = this;
@@ -1790,45 +1651,41 @@ public class EnergyCellModuleBlockEntity extends AENetworkedPoweredBlockEntity
         var origin = core.structureOrigin;
         int side = core.ownStats.side();
         if (level == null || origin == null || side <= 1) {
-            // 未成型（或核心不在场）：只有自己一块，仍然给它一条标题 + 一条组件行，界面不至于没头没尾。
+            // 未成型（或核心不在场）：只有自己一块，给它一条标题行，界面不至于没头没尾。
             rows.add(TerminalRows.Row.title(core.tier));
-            rows.add(TerminalRows.Row.slots(core.tier, 0));
         } else {
             var layout = new MultiblockScanner.Layout(origin, side);
             int count = layout.moduleCount();
             var tiers = ModularCellTiers.all();
             int[] moduleCounts = new int[tiers.size()];
-            // 每档的组件种类：存代表栈而不是 Set<Item>——「一种」的口径是物品 + 数据组件，由
-            // {@link StorageComponents#isSameKind} 钉死。终端那边按同一口径分格与取件，两边数出来的种类数
-            // 必须相等，否则客户端排的行与服务端排的行会错位。
-            var kinds = new ArrayList<List<ItemStack>>(tiers.size());
-            for (int index = 0; index < tiers.size(); index++) {
-                kinds.add(new ArrayList<>());
-            }
+            int upgradeModules = 0;
+            // 已装升级卡的种类（代表栈）：口径是物品 + 数据组件（UpgradeCards#isSameKind），
+            // 终端那边按同一口径分格与取件，两边数出来的种类数必须相等，否则客户端排的行与服务端错位。
+            var cardKinds = new ArrayList<ItemStack>(6);
+            var cursor = new BlockPos.MutableBlockPos();
             for (int index = 0; index < count; index++) {
+                layout.modulePos(index, cursor);
+                if (!level.isLoaded(cursor)) {
+                    continue;
+                }
+                if (level.getBlockEntity(cursor) instanceof UpgradeCapacityModuleBlockEntity upgrade) {
+                    upgradeModules++;
+                    var stack = upgrade.card();
+                    if (!stack.isEmpty() && !containsKind(cardKinds, stack)) {
+                        cardKinds.add(stack.copyWithCount(1));
+                    }
+                    continue;
+                }
                 var tier = tierOfModuleAt(level, layout, index);
                 if (tier == null) {
                     continue;
                 }
                 int slotIndex = ModularCellTiers.indexOf(tier);
-                if (slotIndex < 0 || slotIndex >= moduleCounts.length) {
-                    continue;
-                }
-                moduleCounts[slotIndex]++;
-                // 种类只从真实存在的那一块上数：区块没加载或只剩方块时，它照样占一个模块名额，只是看不见内容。
-                var module = moduleAt(level, layout, index);
-                if (module == null) {
-                    continue;
-                }
-                var inventory = module.getInternalInventory();
-                for (int slot = 0; slot < inventory.size(); slot++) {
-                    var stack = inventory.getStackInSlot(slot);
-                    if (!stack.isEmpty() && !containsKind(kinds.get(slotIndex), stack)) {
-                        kinds.get(slotIndex).add(stack.copyWithCount(1));
-                    }
+                if (slotIndex >= 0 && slotIndex < moduleCounts.length) {
+                    moduleCounts[slotIndex]++;
                 }
             }
-            TerminalRows.build(index -> moduleCounts[index], index -> kinds.get(index).size(), rows);
+            TerminalRows.build(index -> moduleCounts[index], upgradeModules, cardKinds.size(), rows);
         }
         if (!degraded) {
             core.rowCache = rows;
@@ -1837,16 +1694,15 @@ public class EnergyCellModuleBlockEntity extends AENetworkedPoweredBlockEntity
         return rows;
     }
 
-    /** 这一档的组件种类里有没有「同一件东西」（口径见 {@link StorageComponents#isSameKind}）。 */
+    /** 已装升级卡的种类里有没有「同一件东西」（口径见 {@link UpgradeCards#isSameKind}）。 */
     private static boolean containsKind(List<ItemStack> kinds, ItemStack stack) {
         for (var kind : kinds) {
-            if (StorageComponents.isSameKind(kind, stack)) {
+            if (UpgradeCards.isSameKind(kind, stack)) {
                 return true;
             }
         }
         return false;
     }
-
     /** 结构里第 {@code index} 块是哪个等级；那块不在场时给 {@code null}（不排进任何组）。 */
     @Nullable
     private static EnergyCellTier tierOfModuleAt(Level level, MultiblockScanner.Layout layout, int index) {
@@ -1874,23 +1730,6 @@ public class EnergyCellModuleBlockEntity extends AENetworkedPoweredBlockEntity
         return level.getBlockEntity(cursor) instanceof EnergyCellModuleBlockEntity module ? module : null;
     }
 
-    /**
-     * 本块槽里组件的贡献，直接喂给 {@link CellMath#moduleGains}。
-     *
-     * <p>复用同一块数组是为了不在逐块汇总时分配 4096 个小数组。返回值<b>只读且随时会被下一次调用覆盖</b>，
-     * 调用方要么当场用完，要么自己复制一份。</p>
-     *
-     * <p>空槽写 {@code null} 而不是零值贡献：{@code CellMath} 要靠「非 null」数出实际插了几个组件，而一个
-     * 真实的组件也可能两个维度都为 0。</p>
-     */
-    private ComponentGain[] componentGainsScratch() {
-        Arrays.fill(gainScratch, null);
-        int slots = Math.min(components.size(), gainScratch.length);
-        for (int slot = 0; slot < slots; slot++) {
-            gainScratch[slot] = StorageComponents.gainOf(components.getStackInSlot(slot));
-        }
-        return gainScratch;
-    }
 
     // ---- 渲染：连接状态 ----
 
@@ -2040,6 +1879,15 @@ public class EnergyCellModuleBlockEntity extends AENetworkedPoweredBlockEntity
             data.putLong("inputCap", this.ownStats.inputCapSum());
             // 混等级：整段出现过哪几档要跟着走。代表等级（取最高档）由掩码现推，不另存一份会对不上的数。
             data.putInt("tierMask", this.ownStats.tierMask());
+            // 升级统计：储能模块数、升级容量模块数与四类卡张数。卡的真实内容存在各升级模块自己的方块实体里，
+            // 这里存的是重算出来的汇总，读档后立刻可用；核心加载后的 onReady 还会再校准重扫一次。
+            var upgrades = this.ownStats.upgrades();
+            data.putInt("storageModules", upgrades.storageModules());
+            data.putInt("upgradeModules", upgrades.upgradeModules());
+            data.putInt("energyCards", upgrades.energyCards());
+            data.putInt("greaterEnergyCards", upgrades.greaterEnergyCards());
+            data.putInt("superCards", upgrades.superCapacityCards());
+            data.putInt("advancedSuperCards", upgrades.advancedSuperCapacityCards());
         }
     }
 
@@ -2068,16 +1916,7 @@ public class EnergyCellModuleBlockEntity extends AENetworkedPoweredBlockEntity
 
     @Override
     public void loadTag(CompoundTag data, HolderLookup.Provider registries) {
-        // 先置位再交给父类：父类读库存用的是 setItemDirect，会走到 onContentsChanged。
-        this.loading = true;
-        try {
-            super.loadTag(data, registries);
-        } finally {
-            this.loading = false;
-        }
-        // 组件刚从 NBT 恢复，而本字段还是构造时那份「零组件」——必须在这里重算一次：
-        // 组件变化走的是差值累加（见 refreshComponentGains），基准错了会把整块贡献当成差值并进账目。
-        recomputeOwnGains();
+        super.loadTag(data, registries);
         this.corePos = data.contains("core") ? BlockPos.of(data.getLong("core")) : null;
         // 成型外观靠模型数据（成型与否 + 连接位），而它在客户端是按位置缓存的：收到同步包不会自动失效。
         // 服务端在结构变化时已经推过一条（markForClientUpdate = requestModelDataUpdate + sendBlockUpdated），
@@ -2092,7 +1931,7 @@ public class EnergyCellModuleBlockEntity extends AENetworkedPoweredBlockEntity
         // ——丢了会让重载世界之后的非核心方块在界面上退化为单块，直到下一次放置/破坏/组件变化才自愈。
         if (this.corePos != null) {
             this.structureOrigin = null;
-            this.ownStats = StructureStats.single(tier, componentGainsScratch());
+            this.ownStats = StructureStats.single(tier);
             setInternalMaxPower((double) this.ownStats.totalCapacity());
             return;
         }
@@ -2104,7 +1943,7 @@ public class EnergyCellModuleBlockEntity extends AENetworkedPoweredBlockEntity
         if (this.structureOrigin == null || side <= 1 || side > ModularCellConstants.MAX_SIDE
                 || capacity < 0L || rate < 0L) {
             this.structureOrigin = null;
-            this.ownStats = StructureStats.single(tier, componentGainsScratch());
+            this.ownStats = StructureStats.single(tier);
             setInternalMaxPower((double) this.ownStats.totalCapacity());
             return;
         }
@@ -2117,8 +1956,11 @@ public class EnergyCellModuleBlockEntity extends AENetworkedPoweredBlockEntity
         // rate 必须重新收口，不能直接把存档里的数当结果：
         // 上一版（上限还没接上时）写下的存档里 rate 是未收口的和，掩码丢失时代表等级也可能取小——
         // 两者都会得出一份违反 T_v = min(Σ D_vj, Σ V_max_j) 的账目，而这份账目正是能量面的口径。
-        this.ownStats = StructureStats.of(capTier, tierMask, side, capacity, rate, rateCap, inputCap);
-
+        var upgrades = new UpgradeTotals(
+                data.contains("storageModules") ? data.getInt("storageModules") : side * side * side,
+                data.getInt("upgradeModules"), data.getInt("energyCards"), data.getInt("greaterEnergyCards"),
+                data.getInt("superCards"), data.getInt("advancedSuperCards"));
+        this.ownStats = StructureStats.of(capTier, tierMask, side, capacity, rate, rateCap, inputCap, upgrades);
         // 池子上限跟着账目走。
         //
         // 这一行不能省：AE2 的父类构造时把内部上限置为默认的 10 000，而读档写能量走的是
@@ -2203,6 +2045,9 @@ public class EnergyCellModuleBlockEntity extends AENetworkedPoweredBlockEntity
                 // 显示（不能无条件补 true，否则拆掉的散监控器会一直顶着成型外观）。这里补上，
                 // setCorePos 自己比较相等并早退，重复调不花代价。
                 monitor.setCorePos(this.worldPosition);
+            } else if (member instanceof UpgradeCapacityModuleBlockEntity upgrade) {
+                // 升级容量模块同理：核心加载后替它补上引用与成型态。
+                upgrade.setCorePos(this.worldPosition);
             }
         }
     }

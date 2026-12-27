@@ -13,7 +13,7 @@ AE2 的附属模组，把能源元件做成可以拼合的模块方块。
 
 ## 目录
 
-* [模块化能量单元](items-blocks-machines/energy_cell_module.md)：三个等级、组件槽与模块管理终端。
+* [模块化能量单元](items-blocks-machines/energy_cell_module.md)：三个等级、升级容量模块与升级卡、模块管理终端。
 * [监控器](items-blocks-machines/monitors.md)：显示储能百分比与流量读数。
 * [增益算法](gain-algorithm.md)：公式、参数与满配数值。
 * [空白能量单元](items-blocks-machines/blank_energy_unit.md)：合成模块的中间体。

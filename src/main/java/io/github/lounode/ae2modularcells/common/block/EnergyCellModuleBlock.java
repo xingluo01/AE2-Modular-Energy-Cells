@@ -36,7 +36,7 @@ import appeng.menu.locator.MenuLocators;
 import appeng.util.SettingsFrom;
 
 import io.github.lounode.ae2modularcells.common.EnergyCellTier;
-import io.github.lounode.ae2modularcells.common.StorageComponents;
+import io.github.lounode.ae2modularcells.common.UpgradeCards;
 import io.github.lounode.ae2modularcells.common.block.entity.EnergyCellModuleBlockEntity;
 import io.github.lounode.ae2modularcells.common.menu.EnergyModuleTerminalMenu;
 
@@ -142,31 +142,31 @@ public class EnergyCellModuleBlock extends AEBaseEntityBlock<EnergyCellModuleBlo
         }
         if (!(level.getBlockEntity(pos) instanceof EnergyCellModuleBlockEntity module)
                 || !module.isFormed()
-                || !StorageComponents.isComponent(stack)) {
+                || !UpgradeCards.isUpgradeCard(stack)) {
             return ItemInteractionResult.PASS_TO_DEFAULT_BLOCK_INTERACTION;
         }
         if (level.isClientSide()) {
             return ItemInteractionResult.SUCCESS;
         }
 
-        var result = module.installComponent(stack);
-        if (result == null) {
+        var heldName = stack.getHoverName();
+        var result = module.installUpgradeCard(stack);
+        if (!result.success()) {
             // 没有下手的地方就说一声（动作栏）：手势被吞掉而毫无反馈，玩家只会以为模组坏了。
             player.displayClientMessage(
                     Component.translatable("msg.ae2modularcells.no_component_target"), true);
             return ItemInteractionResult.PASS_TO_DEFAULT_BLOCK_INTERACTION;
         }
 
-        stack.shrink(1);
         if (!result.replaced().isEmpty()) {
             if (!player.getInventory().add(result.replaced())) {
                 player.drop(result.replaced(), false);
             }
             player.displayClientMessage(Component.translatable("msg.ae2modularcells.component_replaced",
-                    stack.getHoverName(), result.replaced().getHoverName()), true);
+                    heldName, result.replaced().getHoverName()), true);
         } else {
             player.displayClientMessage(Component.translatable("msg.ae2modularcells.component_inserted",
-                    stack.getHoverName()), true);
+                    heldName), true);
         }
         return ItemInteractionResult.SUCCESS;
     }

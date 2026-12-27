@@ -180,16 +180,17 @@ public class EnergyModuleTerminalScreen extends AEBaseScreen<EnergyModuleTermina
     private final String[] bandMarks = new String[MAX_ROWS];
     /** 每条带是不是标题行。光看 {@link #bandTiers} 分不出：组件行也属于某一档。 */
     private final boolean[] bandTitleFlags = new boolean[MAX_ROWS];
+    /** 这条带是不是升级容量模块组（标题行与它的聚合卡槽行）。 */
+    private final boolean[] bandUpgradeFlags = new boolean[MAX_ROWS];
     private final EnergyCellTier[] bandTiers = new EnergyCellTier[MAX_ROWS];
     private final int[] bandCounts = new int[MAX_ROWS];
 
-    /** 标题行那两段文字的数值：已装配组件数 / 装配名额（名额 = 该档模块数 × 该档每块槽位数）。 */
+    /** 升级组标题行那两段文字的数值：已装升级卡张数 / 升级容量模块数（1 块 = 1 个槽）。 */
     private final int[] bandAssembled = new int[MAX_ROWS];
     private final int[] bandCapacity = new int[MAX_ROWS];
 
-    /** 本地行表的两个输入：每档模块数与已装件数，按固定位号索引；由同步快照算出来。 */
+    /** 本地行表的输入：每档储能模块数（按固定位号索引，由 structureSnapshot 算出来）。 */
     private int[] tierModuleCounts = new int[0];
-    private int[] tierAssembled = new int[0];
 
     /** 每个组件格已装的件数（下标 = 带 × 12 + 列），由 slotCountSnapshot 解析。 */
     private int[] slotCounts = new int[0];
@@ -472,8 +473,12 @@ public class EnergyModuleTerminalScreen extends AEBaseScreen<EnergyModuleTermina
     @Override
     public void drawFG(GuiGraphics guiGraphics, int offsetX, int offsetY, int mouseX, int mouseY) {
         for (int band = 0; band < this.bands; band++) {
+            if (!bandIsTitle(band) || bandMark(band).equals(EMPTY_MARK)) {
+                continue;
+            }
+            boolean upgradeGroup = bandUpgradeFlags[band];
             var title = bandTiers[band];
-            if (title == null) {
+            if (!upgradeGroup && title == null) {
                 continue;
             }
             // 本函数（drawFG）跑在 pose 已平移到 (leftPos, topPos) 之后，坐标一律是「面板相对」；
@@ -484,7 +489,8 @@ public class EnergyModuleTerminalScreen extends AEBaseScreen<EnergyModuleTermina
             var iconSlot = titleIconSlot(band);
             int textX = iconSlot != null ? iconSlot.x + TITLE_TEXT_INSET_X : TITLE_TEXT_ICON_ONLY_X;
             int textY = (iconSlot != null ? iconSlot.y : rowY) + TITLE_TEXT_INSET_Y;
-            boolean selected = title.id().equals(getMenu().selectedTier);
+            String groupId = upgradeGroup ? "upgrade" : title.id();
+            boolean selected = groupId.equals(getMenu().selectedTier);
             if (selected) {
                 // 选中的组整条带压一层选择色：快速移动只会往这一组里落，得让人一眼看出选的是哪一组。
                 // 右边界用「一条带自己的右缘」（最后一个组件格 + 组件列宽），不能用 imageWidth：
@@ -493,16 +499,22 @@ public class EnergyModuleTerminalScreen extends AEBaseScreen<EnergyModuleTermina
                 guiGraphics.fill(2, rowY + 1, BAND_RIGHT_EDGE, rowY + this.bandHeight - 1,
                         highlight);
             }
-            // 文字位置相对「等级图标槽」算，不跟带几何挂钩：图标由 AE2 自己画（那是槽里的物品）。
-            // 三段拼成一行：等级名、该档模块数、已装配存储组件——最宽的一档会顶穿面板，所以交给 drawTitleLine 缩。
+            // 文字位置相对「图标槽」算，不跟带几何挂钩：图标由 AE2 自己画（那是槽里的物品）。
+            // 升级组：组名 + 升级模块数 + 已装升级卡 / 槽位；储能档：等级名 + 该档模块数（已无组件槽）。
             int color = selected ? this.selectionColor : this.textColor;
-            var line = Component.empty()
-                    .append(tierName(title))
-                    .append(TITLE_TEXT_GAP_TEXT)
-                    .append(Component.translatable("gui.ae2modularcells.tier_group_count", this.bandCounts[band]))
-                    .append(TITLE_TEXT_GAP_TEXT)
-                    .append(Component.translatable("gui.ae2modularcells.tier_assembly_count",
-                            this.bandAssembled[band], this.bandCapacity[band]));
+            var line = Component.empty();
+            if (upgradeGroup) {
+                line.append(Component.translatable("block.ae2modularcells.upgrade_capacity_module"))
+                        .append(TITLE_TEXT_GAP_TEXT)
+                        .append(Component.translatable("gui.ae2modularcells.tier_group_count", this.bandCounts[band]))
+                        .append(TITLE_TEXT_GAP_TEXT)
+                        .append(Component.translatable("gui.ae2modularcells.tier_assembly_count",
+                                this.bandAssembled[band], this.bandCapacity[band]));
+            } else {
+                line.append(tierName(title))
+                        .append(TITLE_TEXT_GAP_TEXT)
+                        .append(Component.translatable("gui.ae2modularcells.tier_group_count", this.bandCounts[band]));
+            }
             drawTitleLine(guiGraphics, line, textX, textY, color);
         }
 
@@ -613,11 +625,12 @@ public class EnergyModuleTerminalScreen extends AEBaseScreen<EnergyModuleTermina
     @Nullable
     private String titleTierAt(double mouseX, double mouseY) {
         for (int band = 0; band < this.bands; band++) {
-            if (!bandIsTitle(band)) {
+            if (!bandIsTitle(band) || bandMark(band).equals(EMPTY_MARK)) {
                 continue;
             }
+            boolean upgradeGroup = bandUpgradeFlags[band];
             var title = bandTiers[band];
-            if (title == null) {
+            if (!upgradeGroup && title == null) {
                 continue;
             }
             var slots = getMenu().getSlots(EnergyModuleSlotSemantics.TITLE_ICON[band]);
@@ -626,7 +639,7 @@ public class EnergyModuleTerminalScreen extends AEBaseScreen<EnergyModuleTermina
             }
             var slot = slots.get(0);
             if (isHovering(slot.x, slot.y, SLOT_SIZE, SLOT_SIZE, mouseX, mouseY)) {
-                return title.id();
+                return upgradeGroup ? "upgrade" : title.id();
             }
         }
         return null;
@@ -678,13 +691,15 @@ public class EnergyModuleTerminalScreen extends AEBaseScreen<EnergyModuleTermina
         if (slotCountSnapshot == null) {
             slotCountSnapshot = "";
         }
-        // 快照任意一份变了就要重排：种类数变了行数就变，件数变了标题与格内数字就变。
-        String marker = structure + '|' + kindsSnapshot + '|' + assembledSnapshot + '|' + slotCountSnapshot;
+        int upgradeModules = Math.max(0, getMenu().upgradeModules);
+        // 快照任意一份变了就要重排：升级卡种类数变了行数就变，张数变了标题与格内数字就变。
+        String marker = structure + '|' + kindsSnapshot + '|' + assembledSnapshot + '|' + slotCountSnapshot + '|'
+                + upgradeModules;
         if (!marker.equals(this.lastSnapshot)) {
             this.lastSnapshot = marker;
             this.localRows.clear();
             var tiers = ModularCellTiers.all();
-            // 与 buildStructureSnapshot 对应的一字符制：a + 固定位号，? 表示这一块拿不到等级。
+            // 与 buildStructureSnapshot 对应的一字符制：a + 固定位号，? 表示这一块不是储能模块（监控器 / 升级模块）。
             int[] moduleCounts = new int[tiers.size()];
             for (int index = 0; index < structure.length(); index++) {
                 int code = structure.charAt(index) - 97;
@@ -693,43 +708,59 @@ public class EnergyModuleTerminalScreen extends AEBaseScreen<EnergyModuleTermina
                 }
             }
             this.tierModuleCounts = moduleCounts;
-            this.tierAssembled = parseCounts(assembledSnapshot, tiers.size());
-            int[] kinds = parseCounts(kindsSnapshot, tiers.size());
-            TerminalRows.build(index -> moduleCounts[index], index -> kinds[index], this.localRows);
+            int upgradeCardKinds = parseIntSafe(kindsSnapshot);
+            TerminalRows.build(index -> moduleCounts[index], upgradeModules, upgradeCardKinds, this.localRows);
             this.slotCounts = parseCounts(slotCountSnapshot, EnergyModuleSlotSemantics.MAX_SLOT_COUNT);
             this.appliedHidden.clear();
         }
-        // 本地行表 → 这一屏的带标记与三段数值。下游（绘制、槽位可见性、标题文字、覆盖层）读的就是这几组数组，
+        // 本地行表 → 这一屏的带标记与数值。下游（绘制、槽位可见性、标题文字、覆盖层）读的就是这几组数组，
         // 口径与服务端行表一致。
-        var tiers = ModularCellTiers.all();
+        int installedCards = parseIntSafe(assembledSnapshot);
         for (int band = 0; band < MAX_ROWS; band++) {
             int rowIndex = getMenu().rowOffset + band;
             var row = rowIndex >= 0 && rowIndex < this.localRows.size() ? this.localRows.get(rowIndex) : null;
             boolean title = row != null && row.title();
+            boolean upgradeGroup = row != null && row.isUpgradeGroup();
             this.bandTitleFlags[band] = title;
+            this.bandUpgradeFlags[band] = upgradeGroup;
             this.bandTiers[band] = row == null ? null : row.tier();
-            int slotIndex = row == null ? -1 : ModularCellTiers.indexOf(row.tier());
+            if (row == null) {
+                this.bandCounts[band] = 0;
+                this.bandAssembled[band] = 0;
+                this.bandCapacity[band] = 0;
+                this.bandMarks[band] = EMPTY_MARK;
+                continue;
+            }
+            if (upgradeGroup) {
+                // 升级容量模块组：模块数 = 槽位数（1 块 1 槽），已装 = 四类升级卡张数。
+                this.bandCounts[band] = upgradeModules;
+                this.bandAssembled[band] = installedCards;
+                this.bandCapacity[band] = upgradeModules;
+                this.bandMarks[band] = (title ? BAND_TITLE_PREFIX : BAND_SLOTS_PREFIX) + "upgrade";
+                continue;
+            }
+            int slotIndex = ModularCellTiers.indexOf(row.tier());
             int modules = slotIndex >= 0 && slotIndex < this.tierModuleCounts.length
                     ? this.tierModuleCounts[slotIndex]
                     : 0;
             this.bandCounts[band] = modules;
-            this.bandAssembled[band] = slotIndex >= 0 && slotIndex < this.tierAssembled.length
-                    ? this.tierAssembled[slotIndex]
-                    : 0;
-            // 名额 = 该档模块数 × 该档每块槽位数。
-            this.bandCapacity[band] = slotIndex >= 0 && slotIndex < tiers.size()
-                    ? modules * tiers.get(slotIndex).componentSlots()
-                    : 0;
-            if (row == null) {
-                this.bandMarks[band] = EMPTY_MARK;
-            } else if (title) {
-                this.bandMarks[band] = BAND_TITLE_PREFIX + row.tier().id();
-            } else {
-                this.bandMarks[band] = BAND_SLOTS_PREFIX + row.tier().id();
-            }
+            this.bandAssembled[band] = 0;
+            this.bandCapacity[band] = 0;
+            this.bandMarks[band] = (title ? BAND_TITLE_PREFIX : BAND_SLOTS_PREFIX) + row.tier().id();
         }
     }
 
+    /** 单个非负整数快照（种类数 / 已装张数）；空串或坏值当 0。 */
+    private static int parseIntSafe(String snapshot) {
+        if (snapshot == null || snapshot.isEmpty()) {
+            return 0;
+        }
+        try {
+            return Math.max(0, Integer.parseInt(snapshot.trim()));
+        } catch (NumberFormatException ignored) {
+            return 0;
+        }
+    }
     /**
      * 解析「逗号分隔的非负整数」快照。
      *

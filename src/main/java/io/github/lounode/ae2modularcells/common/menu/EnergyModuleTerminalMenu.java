@@ -31,7 +31,7 @@ import io.github.lounode.ae2modularcells.AE2ModularCells;
 import io.github.lounode.ae2modularcells.AEModularCellsRegistries;
 import io.github.lounode.ae2modularcells.common.EnergyCellTier;
 import io.github.lounode.ae2modularcells.common.ModularCellTiers;
-import io.github.lounode.ae2modularcells.common.StorageComponents;
+import io.github.lounode.ae2modularcells.common.UpgradeCards;
 import io.github.lounode.ae2modularcells.common.block.EnergyCellModuleBlock;
 import io.github.lounode.ae2modularcells.common.block.entity.EnergyCellModuleBlockEntity;
 import io.github.lounode.ae2modularcells.common.logic.StructureStats;
@@ -84,12 +84,15 @@ public class EnergyModuleTerminalMenu extends AEBaseMenu {
     private final TerminalRows.Row[] bandRows = new TerminalRows.Row[MAX_ROWS];
 
     /**
-     * 每档已装组件的聚合：类型表（按量级升序）+ 每种的件数，键是等级 id。
+     * 结构里所有升级容量模块槽内已装升级卡的聚合：每种卡一个条目（代表栈 + 张数）。
      *
      * <p>随行表重建（见 {@link #fillWindow}），本拍内供组件槽的读路径反复使用。不能每次问都扫一遍结构：
      * 144 个槽每拍都会被广播问到，而一段 16³ 的结构有 4096 块。</p>
      */
-    private final Map<String, List<ComponentKind>> kindsByTier = new HashMap<>();
+    private List<ComponentKind> upgradeKinds = List.of();
+
+    /** 已装升级卡张数（与 {@link #upgradeKinds} 同拍刷新）。 */
+    private int upgradeUsed;
 
     private final ModuleComponentInventory moduleComponents = new ModuleComponentInventory();
     private final ModuleTitleInventory moduleTitles = new ModuleTitleInventory();
@@ -212,6 +215,10 @@ public class EnergyModuleTerminalMenu extends AEBaseMenu {
     @GuiSync(77)
     public String slotCountSnapshot = "";
 
+    /** 结构里升级容量模块的方块数（1 块 = 1 个升级卡槽，也是能装的升级卡总张数上限）。 */
+    @GuiSync(78)
+    public int upgradeModules;
+
     public EnergyModuleTerminalMenu(int id, Inventory playerInventory, EnergyCellModuleBlockEntity host) {
         super(TYPE, id, playerInventory, host);
         this.host = host;
@@ -309,7 +316,7 @@ public class EnergyModuleTerminalMenu extends AEBaseMenu {
                 return false;
             }
             var current = getItem();
-            return current.isEmpty() || StorageComponents.isSameKind(current, stack);
+            return current.isEmpty() || UpgradeCards.isSameKind(current, stack);
         }
 
         @Override
@@ -365,7 +372,7 @@ public class EnergyModuleTerminalMenu extends AEBaseMenu {
             var current = moduleComponents.kindAt(this.bucketIndex);
             int currentCount = current == null ? 0 : Math.min(current.count(), MAX_REPORTED_COUNT);
             int desired = stack.isEmpty() ? 0 : stack.getCount();
-            if (!stack.isEmpty() && current != null && !StorageComponents.isSameKind(current.stack(), stack)) {
+            if (!stack.isEmpty() && current != null && !UpgradeCards.isSameKind(current.stack(), stack)) {
                 // 原版不会把另一种组件写进同一格（同种的叠放、空的另放），真遇到了只当「不动」：
                 // 照差值硬塞会把两种组件搅进同一格，而这一格只能是一种组件的桶。
                 setChanged();
@@ -468,10 +475,16 @@ public class EnergyModuleTerminalMenu extends AEBaseMenu {
         }
         String wanted = tierId == null ? "" : tierId;
         if (!wanted.isEmpty()) {
-            var tier = ModularCellTiers.byId(wanted);
-            if (tier == null || (this.tierMask & StructureStats.tierBit(tier)) == 0) {
-                // 没这一档就不认；这也顺手挡住了「客户端乱报一个 id」的情形。
-                return;
+            if ("upgrade".equals(wanted)) {
+                if (this.host.stats().upgradeModules() <= 0) {
+                    return;
+                }
+            } else {
+                var tier = ModularCellTiers.byId(wanted);
+                if (tier == null || (this.tierMask & StructureStats.tierBit(tier)) == 0) {
+                    // 没这一档就不认；这也顺手挡住了「客户端乱报一个 id」的情形。
+                    return;
+                }
             }
         }
         this.selectedTier = this.selectedTier.equals(wanted) ? "" : wanted;
@@ -540,7 +553,14 @@ public class EnergyModuleTerminalMenu extends AEBaseMenu {
             // 不是组件槽（例如玩家背包、标题行的图标槽）：不归这条规则管。
             return true;
         }
-        var tier = bandTierAt(band);
+        var row = this.bandRows[band];
+        if (row == null) {
+            return false;
+        }
+        if (row.isUpgradeGroup()) {
+            return "upgrade".equals(this.selectedTier);
+        }
+        var tier = row.tier();
         return tier != null && tier.id().equals(this.selectedTier);
     }
 
@@ -619,71 +639,67 @@ public class EnergyModuleTerminalMenu extends AEBaseMenu {
             }
             int rowIndex = this.rowOffset + band;
             var row = rowIndex >= 0 && rowIndex < rows.size() ? rows.get(rowIndex) : null;
-            // 超出可见条数的带不填内容：屏幕上根本不显示这几行，填进去的东西照样能被快速移动选中
-            // （服务端筛选只看槽位能不能放，不看屏幕藏没藏），玩家会看到组件「凭空消失」。
+            // 超出可见条数的带不填内容：屏幕上根本不显示这几行，填进去的东西照样能被快速移动选中。
             this.bandRows[band] = band < this.visibleRows ? row : null;
             var effective = this.bandRows[band];
             if (effective == null) {
                 layout.append('-');
             } else {
-                // 行号第一段就是「标题还是组件」（T/S），第二段是哪一档；屏幕据此选带图与标题文字。
-                layout.append(effective.title() ? "T:" : "S:").append(effective.tier().id());
+                // 第一段是「标题还是槽位」（T/S），第二段是组名：储能模块档位短 id，或升级容量模块组的 upgrade。
+                layout.append(effective.title() ? "T:" : "S:")
+                        .append(effective.isUpgradeGroup() ? "upgrade" : effective.tier().id());
             }
         }
-        // 聚合要覆盖整张行表而不只是窗口：标题行的「已装配 a / b」得拿得出任何一档的数，哪怕它此刻不在窗口里。
-        this.kindsByTier.clear();
-        for (var row : rows) {
-            if (!row.title()) {
-                this.kindsByTier.computeIfAbsent(row.tier().id(), id -> aggregateKinds(row.tier()));
-            }
-        }
+        // 升级卡聚合覆盖整段结构（不分档：升级容量模块与储能模块档位无关）。
+        this.upgradeModules = this.host.stats().upgradeModules();
+        this.upgradeKinds = aggregateUpgradeKinds();
+        this.upgradeUsed = installedCardCount();
         this.moduleTitles.refresh(this.bandRows);
         this.structureSnapshot = buildStructureSnapshot();
-        this.kindSnapshot = buildKindSnapshot();
-        this.assemblySnapshot = buildAssemblySnapshot();
+        // 客户端按这两份快照排行表（已装卡种类数）与写标题（已装张数 / 升级模块数）。
+        this.kindSnapshot = String.valueOf(this.upgradeKinds.size());
+        this.assemblySnapshot = String.valueOf(this.upgradeUsed);
         this.slotCountSnapshot = buildSlotCountSnapshot();
     }
 
+    /** 已装升级卡张数（四类张数之和）。 */
+    private int installedCardCount() {
+        int used = 0;
+        for (var kind : this.upgradeKinds) {
+            used += kind.count();
+        }
+        return used;
+    }
+
     /**
-     * 该档已装组件的聚合：每种一个条目（代表栈 + 件数）。
+     * 结构里所有升级容量模块槽内的升级卡聚合：每种一个条目（代表栈 + 张数）。
      *
-     * <p>顺序必须稳：按组件的量级（{@link StorageComponents#magnitudeOf}）升序，同量级再按注册名——否则格子里的
-     * 东西会随结构遍历顺序跳，玩家看到的就是「每次开屏都换个位置」。</p>
+     * <p>分组键是「物品 + 数据组件」（{@link UpgradeCards#isSameKind}），与行表计数、取件匹配同一口径。
+     * 顺序按卡的种类枚举序（能源卡 → 高级能源卡 → 超容卡 → 高级超容卡），同种再按物品注册名，保证格子位置稳定。</p>
      */
-    private List<ComponentKind> aggregateKinds(EnergyCellTier tier) {
-        // 分组键是「物品 + 数据组件」，不是光看 Item：同一种物品可以带不同的数据组件（邻居模组的变体组件、
-        // 带负载或配置的组件），只看 Item 会把它们并成一格——格子里显示的是先遇到的那个代表栈，取出来时
-        // 又按 Item 匹配（见 uninstallFrom），于是「放进去的是 A、显示成 B、取出来又是 C」。
-        // 不为此另造 Key 类型：一档最多十几种组件，按 Item 取候选下标再做完整比较就够（同种判定统一走
-        // {@link StorageComponents#isSameKind}，与行表计数、取件匹配同一口径）。
+    private List<ComponentKind> aggregateUpgradeKinds() {
         var indexesByItem = new LinkedHashMap<Item, List<Integer>>();
         var representatives = new ArrayList<ItemStack>();
         var counts = new ArrayList<Integer>();
-        for (var module : this.host.structureModules()) {
-            if (module.tier() != tier) {
+        for (var module : this.host.structureUpgradeModules()) {
+            var stack = module.card();
+            if (stack.isEmpty()) {
                 continue;
             }
-            var inventory = module.getInternalInventory();
-            for (int slot = 0; slot < inventory.size(); slot++) {
-                var stack = inventory.getStackInSlot(slot);
-                if (stack.isEmpty()) {
-                    continue;
+            var candidates = indexesByItem.computeIfAbsent(stack.getItem(), item -> new ArrayList<>());
+            int found = -1;
+            for (int index : candidates) {
+                if (UpgradeCards.isSameKind(representatives.get(index), stack)) {
+                    found = index;
+                    break;
                 }
-                var candidates = indexesByItem.computeIfAbsent(stack.getItem(), item -> new ArrayList<>());
-                int found = -1;
-                for (int index : candidates) {
-                    if (StorageComponents.isSameKind(representatives.get(index), stack)) {
-                        found = index;
-                        break;
-                    }
-                }
-                if (found < 0) {
-                    candidates.add(representatives.size());
-                    representatives.add(stack.copyWithCount(1));
-                    counts.add(1);
-                } else {
-                    counts.set(found, counts.get(found) + 1);
-                }
+            }
+            if (found < 0) {
+                candidates.add(representatives.size());
+                representatives.add(stack.copyWithCount(1));
+                counts.add(1);
+            } else {
+                counts.set(found, counts.get(found) + 1);
             }
         }
         var list = new ArrayList<ComponentKind>(representatives.size());
@@ -691,33 +707,22 @@ public class EnergyModuleTerminalMenu extends AEBaseMenu {
             list.add(new ComponentKind(representatives.get(index), counts.get(index)));
         }
         list.sort(Comparator
-                .comparingLong((ComponentKind kind) -> StorageComponents.magnitudeOf(kind.stack()))
+                .comparingInt((ComponentKind kind) -> {
+                    var cardKind = UpgradeCards.kindOf(kind.stack());
+                    return cardKind == null ? Integer.MAX_VALUE : cardKind.ordinal();
+                })
                 .thenComparing(kind -> kind.stack().getItem().toString()));
         return list;
     }
 
-    /** 每档的种类数，按固定位号顺序拼给客户端排行表用（两边同一张位号表）。 */
-    private String buildKindSnapshot() {
-        var tiers = ModularCellTiers.all();
-        var snapshot = new StringBuilder();
-        for (int index = 0; index < tiers.size(); index++) {
-            if (index > 0) {
-                snapshot.append(',');
-            }
-            var kinds = this.kindsByTier.get(tiers.get(index).id());
-            snapshot.append(kinds == null ? 0 : kinds.size());
-        }
-        return snapshot.toString();
-    }
-
     /**
-     * 每个组件格的件数，按下标顺序拼（{@code 带 × 12 + 列}）。屏幕画格内数字用。
+     * 每个升级卡格的件数，按下标顺序拼（{@code 带 × 12 + 列}）。屏幕画格内数字用。
      */
     private String buildSlotCountSnapshot() {
         var snapshot = new StringBuilder();
         for (int band = 0; band < MAX_ROWS; band++) {
             var row = this.bandRows[band];
-            var kinds = row == null || row.title() ? null : this.kindsByTier.get(row.tier().id());
+            var kinds = row == null || row.title() || !row.isUpgradeGroup() ? null : this.upgradeKinds;
             for (int column = 0; column < SLOTS_PER_ROW; column++) {
                 if (band > 0 || column > 0) {
                     snapshot.append(',');
@@ -735,154 +740,64 @@ public class EnergyModuleTerminalMenu extends AEBaseMenu {
         return snapshot.toString();
     }
 
-    /** 每档已装件数，按固定位号顺序拼给客户端（标题行的「已装配 a / b」用它）。 */
-    private String buildAssemblySnapshot() {
-        var tiers = ModularCellTiers.all();
-        var snapshot = new StringBuilder();
-        for (int index = 0; index < tiers.size(); index++) {
-            if (index > 0) {
-                snapshot.append(',');
-            }
-            var kinds = this.kindsByTier.get(tiers.get(index).id());
-            if (kinds == null) {
-                snapshot.append(0);
-                continue;
-            }
-            int used = 0;
-            for (var kind : kinds) {
-                used += kind.count();
-            }
-            snapshot.append(used);
-        }
-        return snapshot.toString();
-    }
-
-    /** 第 {@code band} 条带属于哪一档；空带给 {@code null}。 */
+    /** 第 {@code band} 条带属于哪一档储能模块；升级组或空带给 {@code null}。 */
     @Nullable
     private EnergyCellTier bandTierAt(int band) {
         var row = band >= 0 && band < MAX_ROWS ? this.bandRows[band] : null;
         return row == null ? null : row.tier();
     }
 
-    /** 该档的装配名额与已装件数：{@code [名额, 已装]}。名额 = 该档模块数 × 该档每块槽位数。 */
-    private int[] tierUsage(EnergyCellTier tier) {
-        int modules = 0;
-        int used = 0;
-        for (var module : this.host.structureModules()) {
-            if (module.tier() != tier) {
-                continue;
-            }
-            modules++;
-            var inventory = module.getInternalInventory();
-            for (int slot = 0; slot < inventory.size(); slot++) {
-                if (!inventory.getStackInSlot(slot).isEmpty()) {
-                    used++;
-                }
-            }
-        }
-        return new int[] { modules * tier.componentSlots(), used };
-    }
-
     /**
-     * 把若干个同种组件摊到该档各模块的空槽上（放入路径的唯一落点）。
+     * 把若干个同种升级卡摊到各升级容量模块的空槽上（放入路径的唯一落点）。
      *
-     * <p><b>优先填「当前组件数最少」的那一块</b>，于是同种组件会被摊开而不是堆在前几块上——这正是需求里的「均摊」。
-     * 容量公式按块计数量加成（{@code b × C_cap}），摊开与堆在一起的账不同，所以这个次序是数值口径的一部分，
-     * 不是实现细节，不能随手改。</p>
+     * <p>每块模块只有一个槽、一槽一张卡：按结构顺序填空槽，填满为止。</p>
      */
-    private void installInto(EnergyCellTier tier, ItemStack one, int count) {
-        var modules = new ArrayList<EnergyCellModuleBlockEntity>();
-        for (var module : this.host.structureModules()) {
-            if (module.tier() == tier) {
-                modules.add(module);
-            }
-        }
-        for (int placed = 0; placed < count; placed++) {
-            EnergyCellModuleBlockEntity target = null;
-            int fewest = Integer.MAX_VALUE;
-            for (var module : modules) {
-                var inventory = module.getInternalInventory();
-                int filled = 0;
-                boolean free = false;
-                for (int slot = 0; slot < inventory.size(); slot++) {
-                    if (inventory.getStackInSlot(slot).isEmpty()) {
-                        free = true;
-                    } else {
-                        filled++;
-                    }
-                }
-                if (free && filled < fewest) {
-                    fewest = filled;
-                    target = module;
-                }
-            }
-            if (target == null) {
-                // 名额算错了也不会多塞：没空槽就停手，剩下的交给调用方当「放不进去」。
-                return;
-            }
-            var inventory = target.getInternalInventory();
-            for (int slot = 0; slot < inventory.size(); slot++) {
-                if (inventory.getStackInSlot(slot).isEmpty()) {
-                    inventory.setItemDirect(slot, one.copy());
-                    break;
-                }
-            }
-        }
-    }
-
-    /**
-     * 从该档取出若干个「和 {@code prototype} 同一种」的组件（按结构顺序取，取完为止）。
-     *
-     * <p>匹配用 {@link StorageComponents#isSameKind}（内部即 {@code ItemStack.isSameItemSameComponents}），不比
-     * {@code getItem()}：同一种物品可以带不同的数据
-     * 组件，只比 Item 会把另一种变体也当成目标取走——玩家看到的是「取出来的不是格里显示的那件」，底料也会
-     * 少错件（与 {@code aggregateKinds} 的分组口径保持一致）。</p>
-     *
-     * <p><b>但严格匹配可能一件也删不到</b>：聚合缓存（{@code kindsByTier}）只在账目快照变化时重建，而两个数值
-     * 相同、数据组件不同的组件互换时走的是同一条差值路径（差值为 0，stats 不变）——此时缓存里的代表栈与真实
-     * 底料已经不是同一种变体了。若就此收手，原版已经把派生栈交给玩家而底料没动，平空多出一件。所以先严格
-     * 删、不够再按 {@code getItem()} 兜底：宁可删错同物品的变体，也不要留这个复制口。</p>
-     */
-    private void uninstallFrom(EnergyCellTier tier, ItemStack prototype, int count) {
-        int removed = uninstallMatching(tier, prototype, count, true);
-        if (removed < count) {
-            uninstallMatching(tier, prototype, count - removed, false);
-        }
-    }
-
-    /**
-     * 取件的实际扫捕。
-     *
-     * @param sameVariantOnly {@code true} = 只认完全同一种（含数据组件）；{@code false} = 退到同物品（缓存陈旧时的
-     *                        兜底，见 {@link #uninstallFrom}）
-     * @return 实际清掉的件数
-     */
-    private int uninstallMatching(EnergyCellTier tier, ItemStack prototype, int count, boolean sameVariantOnly) {
-        int removed = 0;
-        for (var module : this.host.structureModules()) {
-            if (removed >= count) {
+    private int installInto(ItemStack one, int count) {
+        int placed = 0;
+        for (var module : this.host.structureUpgradeModules()) {
+            if (placed >= count) {
                 break;
             }
-            if (module.tier() != tier) {
-                continue;
+            if (module.isEmpty() && module.insertCard(one)) {
+                placed++;
             }
-            var inventory = module.getInternalInventory();
-            for (int slot = 0; slot < inventory.size() && removed < count; slot++) {
-                var stack = inventory.getStackInSlot(slot);
-                if (stack.isEmpty()) {
-                    continue;
-                }
-                boolean matches = sameVariantOnly ? StorageComponents.isSameKind(stack, prototype)
-                        : stack.getItem() == prototype.getItem();
-                if (matches) {
-                    inventory.setItemDirect(slot, ItemStack.EMPTY);
-                    removed++;
-                }
-            }
+        }
+        return placed;
+    }
+
+    /**
+     * 从升级容量模块里取出若干个「和 {@code prototype} 同一种」的卡（按结构顺序取，取完为止）。
+     *
+     * <p>匹配先用 {@link UpgradeCards#isSameKind}（物品 + 数据组件），不够再按同物品兜底——与旧的聚合槽
+     * 同一套防复制口径：聚合缓存与真实底料在极短窗口内可能不同步，宁可少报也不要凭空多出一张卡。</p>
+     */
+    private int uninstallFrom(ItemStack prototype, int count) {
+        int removed = uninstallMatching(prototype, count, true);
+        if (removed < count) {
+            removed += uninstallMatching(prototype, count - removed, false);
         }
         return removed;
     }
 
+    private int uninstallMatching(ItemStack prototype, int count, boolean sameVariantOnly) {
+        int removed = 0;
+        for (var module : this.host.structureUpgradeModules()) {
+            if (removed >= count) {
+                break;
+            }
+            var stack = module.card();
+            if (stack.isEmpty()) {
+                continue;
+            }
+            boolean matches = sameVariantOnly ? UpgradeCards.isSameKind(stack, prototype)
+                    : stack.getItem() == prototype.getItem();
+            if (matches) {
+                module.takeCard();
+                removed++;
+            }
+        }
+        return removed;
+    }
     /**
      * 按遍历序拼结构快照（见 {@link #structureSnapshot}）。
      *
@@ -935,28 +850,23 @@ public class EnergyModuleTerminalMenu extends AEBaseMenu {
          */
         private void removeKind(int slotIndex, int count) {
             var kind = kindAt(slotIndex);
-            var row = rowAt(slotIndex);
-            if (kind == null || row == null) {
+            if (kind == null) {
                 return;
             }
-            uninstallFrom(row.tier(), kind.stack(), count);
+            int removed = uninstallFrom(kind.stack(), count);
+            upgradeUsed = Math.max(0, upgradeUsed - removed);
         }
 
         /** 该格对应的聚合条目；客户端、空带、标题行、或该格还没用到时给 {@code null}。 */
         @Nullable
         private ComponentKind kindAt(int slot) {
             var row = rowAt(slot);
-            if (row == null || row.title()) {
-                return null;
-            }
-            var kinds = kindsByTier.get(row.tier().id());
-            if (kinds == null) {
+            if (row == null || row.title() || !row.isUpgradeGroup()) {
                 return null;
             }
             int index = row.firstKind() + columnAt(slot);
-            return index >= 0 && index < kinds.size() ? kinds.get(index) : null;
+            return index >= 0 && index < upgradeKinds.size() ? upgradeKinds.get(index) : null;
         }
-
         @Override
         public ItemStack getStackInSlot(int slot) {
             if (slot < 0 || slot >= MAX_SLOT_COUNT) {
@@ -983,16 +893,11 @@ public class EnergyModuleTerminalMenu extends AEBaseMenu {
 
         @Override
         public boolean isItemValid(int slot, ItemStack stack) {
-            if (!StorageComponents.isComponent(stack)) {
+            if (!UpgradeCards.isUpgradeCard(stack)) {
                 return false;
             }
-            var tier = bandTierAt(slot / SLOTS_PER_ROW);
-            if (tier == null) {
-                return false;
-            }
-            // 一次只扫一遍结构：这个方法会被 144 个槽逐个问，扫两遍就是白白翻倍。
-            var usage = tierUsage(tier);
-            return usage[1] < usage[0];
+            var row = rowAt(slot);
+            return row != null && !row.title() && row.isUpgradeGroup() && upgradeUsed < upgradeModules;
         }
 
         @Override
@@ -1004,21 +909,23 @@ public class EnergyModuleTerminalMenu extends AEBaseMenu {
 
         @Override
         public ItemStack insertItem(int slot, ItemStack stack, boolean simulate) {
-            if (stack.isEmpty() || !StorageComponents.isComponent(stack)) {
+            if (stack.isEmpty() || !UpgradeCards.isUpgradeCard(stack)) {
                 return stack;
             }
             var row = rowAt(slot);
-            if (row == null || row.title()) {
+            if (row == null || row.title() || !row.isUpgradeGroup()) {
                 return stack;
             }
-            var usage = tierUsage(row.tier());
-            int room = usage[0] - usage[1];
+            int room = upgradeModules - upgradeUsed;
             if (room <= 0) {
                 return stack;
             }
             int count = Math.min(stack.getCount(), room);
             if (!simulate) {
-                installInto(row.tier(), stack.copyWithCount(1), count);
+                int placed = installInto(stack.copyWithCount(1), count);
+                upgradeUsed += placed;
+                return placed >= stack.getCount() ? ItemStack.EMPTY
+                        : stack.copyWithCount(stack.getCount() - placed);
             }
             return count >= stack.getCount() ? ItemStack.EMPTY : stack.copyWithCount(stack.getCount() - count);
         }
@@ -1034,7 +941,9 @@ public class EnergyModuleTerminalMenu extends AEBaseMenu {
                 return ItemStack.EMPTY;
             }
             if (!simulate) {
-                uninstallFrom(rowAt(slot).tier(), kind.stack(), count);
+                int removed = uninstallFrom(kind.stack(), count);
+                upgradeUsed = Math.max(0, upgradeUsed - removed);
+                return removed <= 0 ? ItemStack.EMPTY : kind.stack().copyWithCount(removed);
             }
             return kind.stack().copyWithCount(count);
         }
@@ -1060,8 +969,10 @@ public class EnergyModuleTerminalMenu extends AEBaseMenu {
      */
     private final class ModuleTitleInventory implements InternalInventory {
 
-        /** 每格对应的等级；{@code null} = 这一条带不是标题行（服务端填，客户端用同步过来的栈）。 */
+        /** 每格对应的等级；{@code null} = 这一条带不是标题行或属于升级组（服务端填，客户端用同步过来的栈）。 */
         private final EnergyCellTier[] tiers = new EnergyCellTier[MAX_ROWS];
+        /** 这一格是不是升级容量模块组的标题行（图标用升级容量模块方块物品）。 */
+        private final boolean[] upgradeBands = new boolean[MAX_ROWS];
         private final ItemStack[] clientMirror = new ItemStack[MAX_ROWS];
 
         private ModuleTitleInventory() {
@@ -1072,7 +983,9 @@ public class EnergyModuleTerminalMenu extends AEBaseMenu {
         private void refresh(TerminalRows.Row[] rows) {
             for (int band = 0; band < MAX_ROWS; band++) {
                 var row = rows[band];
-                this.tiers[band] = row != null && row.title() ? row.tier() : null;
+                boolean isTitle = row != null && row.title();
+                this.tiers[band] = isTitle ? row.tier() : null;
+                this.upgradeBands[band] = isTitle && row.isUpgradeGroup();
             }
         }
 
@@ -1088,6 +1001,9 @@ public class EnergyModuleTerminalMenu extends AEBaseMenu {
             }
             if (!isServerSide()) {
                 return this.clientMirror[slot];
+            }
+            if (this.upgradeBands[slot]) {
+                return new ItemStack(AEModularCellsRegistries.UPGRADE_CAPACITY_MODULE_ITEM.get());
             }
             var tier = this.tiers[slot];
             if (tier == null) {

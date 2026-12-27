@@ -13,7 +13,7 @@ Stack them solid into a cube — 3×3×3 up to 16×16×16, tiers may be mixed �
 
 ## Contents
 
-* [Modular Energy Unit](items-blocks-machines/energy_cell_module.md): the three tiers, component slots and the energy module terminal.
+* [Modular Energy Unit](items-blocks-machines/energy_cell_module.md): the three tiers, upgrade capacity modules and cards, and the energy module terminal.
 * [Monitors](items-blocks-machines/monitors.md): panels reporting stored energy and flow.
 * [Gain Algorithm](gain-algorithm.md): formulas, parameters and full-build figures.
 * [Blank Energy Unit](items-blocks-machines/blank_energy_unit.md): the crafting intermediate.

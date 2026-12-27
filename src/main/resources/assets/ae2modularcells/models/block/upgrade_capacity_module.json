@@ -1,0 +1,7 @@
+{
+  "parent": "minecraft:block/cube_all",
+  "textures": {
+    "all": "ae2modularcells:block/unit",
+    "particle": "ae2modularcells:block/unit"
+  }
+}
