@@ -40,15 +40,6 @@ import io.github.lounode.ae2modularcells.common.menu.EnergyModuleTerminalMenu;
  */
 public class EnergyModuleTerminalScreen extends AEBaseScreen<EnergyModuleTerminalMenu> {
 
-    /** 一格槽的边长（原版固定 16px，槽位坐标就是格子的左上角）。 */
-    private static final int SLOT_SIZE = 16;
-
-    /** 格内数字的内边：离格线留一点，不让笔画压在贴图的花边上。 */
-    private static final int SLOT_COUNT_INSET = 2;
-
-    /** 格内数字的最小缩放：超过 12px 可用宽时按比例缩到这里为止。 */
-    private static final float SLOT_COUNT_MIN_SCALE = 0.35F;
-
     /** 数值文字的最小缩放：放不下时缩到这里为止（再小就看不清了）。 */
     private static final float VALUE_MIN_SCALE = 0.4F;
 
@@ -68,10 +59,6 @@ public class EnergyModuleTerminalScreen extends AEBaseScreen<EnergyModuleTermina
     private final int storageValueY;
     private final int inputValueX;
     private final int inputValueY;
-
-    /** 四个升级槽的已装件数（顺序与槽位线性下标同序）。 */
-    private int[] slotCounts = new int[EnergyModuleTerminalMenu.UPGRADE_SLOT_COUNT];
-    private String lastSlotCountSnapshot = "";
 
     public EnergyModuleTerminalScreen(EnergyModuleTerminalMenu menu, Inventory playerInventory, Component title,
             ScreenStyle style) {
@@ -118,7 +105,6 @@ public class EnergyModuleTerminalScreen extends AEBaseScreen<EnergyModuleTermina
      * 每种卡的可安装上限 = 结构总容量 − 已装其他种类 = 剩余空位 + 本种已装张数。</p>
      */
     private List<Component> getCompatibleUpgrades() {
-        refreshSlotCounts();
         var lines = new ArrayList<Component>();
         lines.add(GuiText.CompatibleUpgrades.text());
         var menu = getMenu();
@@ -144,9 +130,18 @@ public class EnergyModuleTerminalScreen extends AEBaseScreen<EnergyModuleTermina
         if (card == null || card == Items.AIR) {
             return;
         }
-        int installed = kindIndex >= 0 && kindIndex < this.slotCounts.length ? this.slotCounts[kindIndex] : 0;
+        int installed = installedCount(kindIndex);
         var name = new ItemStack(card).getHoverName();
         lines.add(GuiText.CompatibleUpgrade.text(name, freeSlots + installed).withStyle(ChatFormatting.GRAY));
+    }
+
+    /** 第 {@code kindIndex} 格（与卡种枚举序同序）当前的堆叠数；槽里报告的栈数量就是真实张数。 */
+    private int installedCount(int kindIndex) {
+        var slots = getMenu().getSlots(SlotSemantics.UPGRADE);
+        if (kindIndex < 0 || kindIndex >= slots.size()) {
+            return 0;
+        }
+        return Math.max(0, slots.get(kindIndex).getItem().getCount());
     }
 
     /**
@@ -207,41 +202,10 @@ public class EnergyModuleTerminalScreen extends AEBaseScreen<EnergyModuleTermina
         super.renderSlot(guiGraphics, slot);
     }
 
-    /** 前景：两条进度条数值与升级槽里的精确件数（固定标题/标签由样式文档的 text 段自动画）。 */
+    /** 前景：两条进度条数值（固定标题/标签由样式文档的 text 段自动画；升级槽数量由原版直接画）。 */
     @Override
     public void drawFG(GuiGraphics guiGraphics, int offsetX, int offsetY, int mouseX, int mouseY) {
-        refreshSlotCounts();
         drawBarValues(guiGraphics);
-        drawSlotCounts(guiGraphics);
-    }
-
-    /** 按最新快照刷新四个槽的件数；同步字符串没变就不重新解析。 */
-    private void refreshSlotCounts() {
-        String snapshot = getMenu().slotCountSnapshot;
-        if (snapshot == null) {
-            snapshot = "";
-        }
-        if (!snapshot.equals(this.lastSlotCountSnapshot)) {
-            this.lastSlotCountSnapshot = snapshot;
-            this.slotCounts = parseCounts(snapshot, EnergyModuleTerminalMenu.UPGRADE_SLOT_COUNT);
-        }
-    }
-
-    /** 解析「逗号分隔的非负整数」快照；长度不足或坏值当 0，避免同步异常把玩家踢下线。 */
-    private static int[] parseCounts(String snapshot, int size) {
-        int[] result = new int[size];
-        if (snapshot.isEmpty()) {
-            return result;
-        }
-        var parts = snapshot.split(",");
-        for (int index = 0; index < Math.min(parts.length, size); index++) {
-            try {
-                result[index] = Math.max(0, Integer.parseInt(parts[index].trim()));
-            } catch (NumberFormatException ignored) {
-                result[index] = 0;
-            }
-        }
-        return result;
     }
 
     /**
@@ -287,57 +251,5 @@ public class EnergyModuleTerminalScreen extends AEBaseScreen<EnergyModuleTermina
     private static Component barValue(String key, long current, long max) {
         var mode = NumberDisplayMode.current();
         return Component.translatable(key, mode.format(Math.max(0L, current)), mode.format(Math.max(0L, max)));
-    }
-
-    /**
-     * 升级槽里的件数。
-     *
-     * <p>这些数字全部由本屏幕画：原版那份已经被 {@code AppEngSlot#setHideAmount} 关掉了。原版只画得到一叠以内
-     * 的数，而一格可以装几十甚至上千张同种卡，它根本表达不了。</p>
-     */
-    private void drawSlotCounts(GuiGraphics guiGraphics) {
-        var mode = NumberDisplayMode.current();
-        for (var slot : getMenu().getSlots(SlotSemantics.UPGRADE)) {
-            int count = slot.index >= 0 && slot.index < this.slotCounts.length ? this.slotCounts[slot.index] : 0;
-            if (count <= 0) {
-                continue;
-            }
-            drawSlotCount(guiGraphics, mode.format(count), slot.x, slot.y);
-        }
-    }
-
-    /** 一格里的件数：右下角对齐，超出可用宽就整体缩到格子宽度以内。 */
-    private void drawSlotCount(GuiGraphics guiGraphics, String text, int slotX, int slotY) {
-        int available = SLOT_SIZE - SLOT_COUNT_INSET * 2;
-        int width = font.width(text);
-        float scale = width <= available ? 1.0F : Math.max(SLOT_COUNT_MIN_SCALE, (float) available / width);
-        int drawX = slotX + SLOT_SIZE - SLOT_COUNT_INSET - Math.round(width * scale);
-        int drawY = slotY + SLOT_SIZE - SLOT_COUNT_INSET - Math.round(font.lineHeight * scale);
-        guiGraphics.pose().pushPose();
-        guiGraphics.pose().translate(drawX, drawY, 0F);
-        guiGraphics.pose().scale(scale, scale, 1F);
-        guiGraphics.drawString(font, text, 0, 0, 0xFFFFFF, true);
-        guiGraphics.pose().popPose();
-    }
-
-    /**
-     * 悬停在升级槽上时补一行精确件数。
-     *
-     * <p>格子里画的是缩略写法（{@code 12.2k}），而「这一格到底装了多少张」是玩家算装配量的依据，不该只是
-     * 一个近似。</p>
-     */
-    @Override
-    protected List<Component> getTooltipFromContainerItem(ItemStack stack) {
-        refreshSlotCounts();
-        var lines = new ArrayList<>(super.getTooltipFromContainerItem(stack));
-        var slot = this.hoveredSlot;
-        if (slot != null && getMenu().getSlotSemantic(slot) == SlotSemantics.UPGRADE
-                && slot.index >= 0 && slot.index < this.slotCounts.length) {
-            int count = this.slotCounts[slot.index];
-            if (count > 0) {
-                lines.add(Component.translatable("gui.ae2modularcells.slot_installed", count));
-            }
-        }
-        return lines;
     }
 }

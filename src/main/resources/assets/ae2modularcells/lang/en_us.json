@@ -24,7 +24,7 @@
   "jade.ae2modularcells.formed": "Formed",
   "jade.ae2modularcells.module_size": "Structure side: %s",
   "tooltip.ae2modularcells.base_capacity_label": "Base storage: ",
-  "tooltip.ae2modularcells.upgrade_capacity_module.1": "Placed in a Modular Energy Unit structure; provides 1 upgrade card slot",
+  "tooltip.ae2modularcells.upgrade_capacity_module.1": "Upgrade slots: ",
   "tooltip.ae2modularcells.upgrade_capacity_module.2": "The card is stored inside this module and drops with it",
   "gui.ae2modularcells.display_mode.letters": "Letter notation",
   "gui.ae2modularcells.display_mode.scientific": "Scientific notation",

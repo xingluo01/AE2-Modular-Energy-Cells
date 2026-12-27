@@ -24,7 +24,7 @@
   "jade.ae2modularcells.formed": "已成型",
   "jade.ae2modularcells.module_size": "结构边长：%s",
   "tooltip.ae2modularcells.base_capacity_label": "基础储能：",
-  "tooltip.ae2modularcells.upgrade_capacity_module.1": "镶嵌在模块化能量单元结构中，提供 1 个升级卡槽",
+  "tooltip.ae2modularcells.upgrade_capacity_module.1": "升级槽：",
   "tooltip.ae2modularcells.upgrade_capacity_module.2": "升级卡真实存放在模块内，随模块一起掉落",
   "gui.ae2modularcells.display_mode.letters": "字母计数",
   "gui.ae2modularcells.display_mode.scientific": "科学计数",

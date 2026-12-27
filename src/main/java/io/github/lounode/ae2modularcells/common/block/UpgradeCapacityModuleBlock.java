@@ -48,6 +48,9 @@ public class UpgradeCapacityModuleBlock extends AEBaseEntityBlock<UpgradeCapacit
     /** 成型与否（与模块 / 监控器同一口径，纯视觉、不影响结构判定）。 */
     public static final BooleanProperty FORMED = BooleanProperty.create("formed");
 
+    /** 每块升级容量模块提供的升级卡槽数（一槽一张卡）。 */
+    public static final int UPGRADE_SLOT_COUNT = 1;
+
     public UpgradeCapacityModuleBlock(Properties properties) {
         super(properties);
         registerDefaultState(defaultBlockState().setValue(FORMED, false));

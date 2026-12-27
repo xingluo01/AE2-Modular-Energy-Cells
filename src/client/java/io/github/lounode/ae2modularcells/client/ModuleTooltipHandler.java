@@ -57,7 +57,9 @@ public final class ModuleTooltipHandler {
         }
         if (stack.getItem() instanceof BlockItem blockItem
                 && blockItem.getBlock() instanceof UpgradeCapacityModuleBlock) {
-            lines.add(Component.translatable("tooltip.ae2modularcells.upgrade_capacity_module.1"));
+            var slots = Component.literal(String.valueOf(UpgradeCapacityModuleBlock.UPGRADE_SLOT_COUNT))
+                    .withStyle(ChatFormatting.GRAY);
+            lines.add(Component.translatable("tooltip.ae2modularcells.upgrade_capacity_module.1").append(slots));
             lines.add(Component.translatable("tooltip.ae2modularcells.upgrade_capacity_module.2"));
         }
     }

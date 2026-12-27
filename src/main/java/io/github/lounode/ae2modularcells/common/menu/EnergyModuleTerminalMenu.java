@@ -52,9 +52,6 @@ public class EnergyModuleTerminalMenu extends AEBaseMenu {
     /** 右侧升级槽数量：AE 标准升级栏为 4 格，也正好对应四类升级卡。 */
     public static final int UPGRADE_SLOT_COUNT = 4;
 
-    /** 报给原版的单格件数上限：搬运量按它封顶，真实件数由屏幕画。 */
-    private static final int MAX_REPORTED_COUNT = 64;
-
     private final EnergyCellModuleBlockEntity host;
 
     /**
@@ -69,7 +66,7 @@ public class EnergyModuleTerminalMenu extends AEBaseMenu {
 
     private final ModuleComponentInventory moduleComponents = new ModuleComponentInventory();
 
-    /** 一种已装组件：代表栈（件数恒为 1，真实件数由屏幕画）+ 件数。 */
+    /** 一种已装组件：代表栈 + 真实张数（槽里报出的栈数量就是真实张数，由原版直接显示）。 */
     private record ComponentKind(ItemStack stack, int count) {
     }
 
@@ -109,15 +106,6 @@ public class EnergyModuleTerminalMenu extends AEBaseMenu {
     @GuiSync(67)
     public long currentInputRate;
 
-    /**
-     * 四个升级槽各自的已装件数，逗号分隔、下标与槽位线性下标同序。
-     *
-     * <p>屏幕用它画格内数字。原版只会把栈的数量画到 {@link #MAX_REPORTED_COUNT}，超过的得自己补上，否则玩家
-     * 看到的装配量是错的。</p>
-     */
-    @GuiSync(77)
-    public String slotCountSnapshot = "0,0,0,0";
-
     /** 结构里升级容量模块的方块数（1 块 = 1 个升级卡槽，也是能装的升级卡总张数上限）。 */
     @GuiSync(78)
     public int upgradeModules;
@@ -152,13 +140,8 @@ public class EnergyModuleTerminalMenu extends AEBaseMenu {
     /**
      * 建一个升级卡槽。
      *
-     * <p>关掉原版那份数量（{@code setHideAmount}）：这一格的栈数量只是「报给原版的上限」，给左键取整格、右键
-     * 取一半这些搬运量用（见 {@link #MAX_REPORTED_COUNT}），而真实件数由屏幕画。两处都画的结果是两个数字叠在
-     * 同一个角落，超过一叠的格子看上去就是一团糊；关掉原版那份之后数字只有一个出处。</p>
-     *
-     * <p>作用机制在 AE2 侧：它用 {@code AbstractContainerScreenMixin} 把原版 {@code renderSlot} 里的栈换成
-     * {@code AppEngSlot#getDisplayStack()}，只对 {@code AppEngSlot} 生效——所以这个开关必须在槽上，而不是在
-     * 取数时。</p>
+     * <p>槽里报给原版的栈数量就是该卡种的真实张数，数量显示交给原版（以及 AE2 的 {@code getDisplayStack}
+     * 渲染链路）；这里不再隐藏数量，也不再由屏幕另画一份「装配数量」。</p>
      */
     private AppEngSlot componentSlot(int index) {
         return new ComponentBucketSlot(index);
@@ -167,24 +150,9 @@ public class EnergyModuleTerminalMenu extends AEBaseMenu {
     /**
      * 升级卡桶的槽：一格 = 一种升级卡的一个桶，而不是一个物品栈。
      *
-     * <p><b>为何必须自己建槽类</b>：原版那套「读这一格 → 算能放多少 → 写回这一格」的搬运模型假定格子背后是
-     * 一个物品栈，而桶的底料是「各升级容量模块的真实槽」（件数可能远超一叠，也可能散在十几块模块上）。
-     * AE2 的 shift 点击走的是 {@code AEBaseMenu#quickMoveToOtherSlots} → {@code Slot#safeInsert}，而
-     * {@code AppEngSlot} 没有覆写 {@code safeInsert}：它默认的实现会拿 {@code getMaxStackSize(stack)} 去夹那
-     * 个封顶到 {@value #MAX_REPORTED_COUNT} 的代表栈，最后经 {@code setByPlayer → set → setItemDirect}
-     * 写回——而 {@code setItemDirect} 在服务端是空实现（桶没有可整体替换的底料）。结果是物品被从手上扣掉、
-     * 却哪儿都没进去：玩家看到的是「卡从背包消失了，GUI 里也没多出来」。</p>
-     *
-     * <p>所以这里把 {@code safeInsert} 接到聚合库存自己的 {@code insertItem} 上——它按「结构里真实剩余名额」
-     * 算能放多少、并把卡摊到各模块的空槽（见 {@code installInto}）。</p>
-     *
-     * <p><b>但 {@code safeInsert} 只覆盖「往空位放」这一条</b>：原版的左键交换（光标非空、格非空、
-     * {@code mayPlace} 为真、且两者不同种时，它会 {@code setCarried(slot.getItem())} 再把光标那件
-     * {@code setByPlayer(...)} 回来）和数字键交换走的是「整体读、整体写」假设——而本格报出的 {@code getItem()}
-     * 是<b>派生</b>代表栈（件数还封顶到 {@value #MAX_REPORTED_COUNT}），{@code set()} 只做底料的差量对账，
-     * 两半不对称。于是交换的一半（代表栈交到光标）真的发生、另一半（手里的卡写回来）被「不同种不动」的守卫
-     * 丢掉：<b>复刻一份格里的卡，同时吞掉手上那件</b>。这条复制链在 {@code mayPlace} 里从源头断掉，见该方法的
-     * 说明。</p>
+     * <p>槽的 {@code getItem()} 报出的栈数量是真实张数（可能远超一叠），但底层不是单个物品栈，而是散在各升级
+     * 容量模块真实槽里的「底料」。因此放置、取出、快移都必须走本类覆写的 {@code safeInsert} / {@code set} /
+     * {@code mayPlace}，把对栈的操作转成对底料的增减。</p>
      */
     private final class ComponentBucketSlot extends AppEngSlot {
 
@@ -194,8 +162,6 @@ public class EnergyModuleTerminalMenu extends AEBaseMenu {
         private ComponentBucketSlot(int bucketIndex) {
             super(moduleComponents, bucketIndex);
             this.bucketIndex = bucketIndex;
-            // 格内数字由屏幕画（理由同外层那处），原版那份关掉。
-            setHideAmount(true);
         }
 
         /**
@@ -260,12 +226,12 @@ public class EnergyModuleTerminalMenu extends AEBaseMenu {
          * 对账式写入。
          *
          * <p>原版这几条路径（搬运后的回写、拖拽分发、取空后的清格）都以「这一格现在应该长这样」的口吻写回来，
-         * 而它们眼里的这一格就是 {@code getStackInSlot} 报出去的那个<b>封顶值</b>——所以差值也在同一个域里算，
+         * 而它们眼里的这一格就是 {@code getStackInSlot} 报出去的真实张数——所以差值也在同一个域里算，
          * 得到的就是该动多少件底料。</p>
          *
          * <p><b>为何不能忽略写入</b>：从桶 shift 点击时，卡进的是玩家槽（那是原版槽、真的放下了），而桶这一
          * 侧唯一的扣量钩子就是这次回写——忽略它等于凭空复制。三种情形都对得上：整批搬走（写成空 ⇒ 差值 = 减去
-         * 封顶值）、只搬走一部分（写成剩下那几件 ⇒ 差值 = 搬走的量）、整格原样写回（差值 = 0）。</p>
+         * 全部张数）、只搬走一部分（写成剩下那几件 ⇒ 差值 = 搬走的量）、整格原样写回（差值 = 0）。</p>
          */
         @Override
         public void set(ItemStack stack) {
@@ -278,7 +244,7 @@ public class EnergyModuleTerminalMenu extends AEBaseMenu {
                 return;
             }
             var current = moduleComponents.kindAt(this.bucketIndex);
-            int currentCount = current == null ? 0 : Math.min(current.count(), MAX_REPORTED_COUNT);
+            int currentCount = current == null ? 0 : current.count();
             int desired = stack.isEmpty() ? 0 : stack.getCount();
             if (!stack.isEmpty() && current != null && !UpgradeCards.isSameKind(current.stack(), stack)) {
                 // 原版不会把另一种卡写进同一格（同种的叠放、空的另放），真遇到了只当「不动」：
@@ -416,20 +382,14 @@ public class EnergyModuleTerminalMenu extends AEBaseMenu {
             }
             counts[index]++;
         }
-        var snapshot = new StringBuilder();
         int used = 0;
         for (int index = 0; index < UPGRADE_SLOT_COUNT; index++) {
             this.upgradeBuckets[index] = counts[index] > 0
                     ? new ComponentKind(representatives[index], counts[index])
                     : null;
             used += counts[index];
-            if (index > 0) {
-                snapshot.append(',');
-            }
-            snapshot.append(counts[index]);
         }
         this.upgradeUsed = used;
-        this.slotCountSnapshot = snapshot.toString();
     }
 
     /**
@@ -490,8 +450,8 @@ public class EnergyModuleTerminalMenu extends AEBaseMenu {
      * <p>底层没有第二份数据：读的时候扫一遍结构里的升级容量模块，把同种卡并成一格；写的时候不动那一格的
      * 「位置」，而是把卡摊到各模块的空槽上（{@link #installInto}）。总张数由升级容量模块数封顶。</p>
      *
-     * <p>表示栈的件数按 {@link #MAX_REPORTED_COUNT} 封顶：真实件数常常远超一叠，而栈本身只是个桶（一格 =
-     * 一种卡），给它个数只为搬运量服务；显示值由屏幕画。</p>
+     * <p>表示栈的件数就是真实张数：真实件数常常远超一叠，而栈本身只是个桶（一格 = 一种卡），原版直接把
+     * 这个数量画在槽位上。</p>
      */
     private final class ModuleComponentInventory implements InternalInventory {
 
@@ -536,8 +496,8 @@ public class EnergyModuleTerminalMenu extends AEBaseMenu {
             if (kind == null) {
                 return ItemStack.EMPTY;
             }
-            // 件数要报出来，原版才知道「这一格有几张」（见 MAX_REPORTED_COUNT）；超过上限的部分由屏幕画。
-            return kind.stack().copyWithCount(Math.min(kind.count(), MAX_REPORTED_COUNT));
+            // 件数要报出来，原版才知道「这一格有几张」并直接显示堆叠数量。
+            return kind.stack().copyWithCount(kind.count());
         }
 
         @Override
